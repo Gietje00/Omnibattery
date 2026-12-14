@@ -801,6 +801,11 @@ def optimize_charge(
         room_sales=tuple(rooms),
         risk_slots=tuple(s for s, _q, _e in groups if s.start in risk),
     )
+    plan.used_price_slots = len(groups)
+    plan.eligible_charge_slots = sum(
+        any(q.grid_charge_allowed for q in quarters) and slot.start not in risk
+        for slot, quarters, _ends in groups
+    )
     plan.optimizer_cost = total
     plan.plan_saving = plain - total
     plan.quarter_actions = tuple(quarter_actions)

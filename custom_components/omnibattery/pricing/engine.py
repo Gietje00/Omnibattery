@@ -1858,7 +1858,7 @@ class PricingManager:
             key=lambda slot: slot.start,
         )
 
-    def _whole_day_average_price(self, now: datetime) -> float | None:
+    def _whole_day_average_price(self, now: datetime, *, require_complete: bool = False) -> float | None:
         """Time-weighted mean price of ``now``'s local day, 00:00 to 24:00.
 
         None unless the feed still reaches back to the start of the day.
@@ -1869,13 +1869,23 @@ class PricingManager:
         if not day_slots or day_slots[0].start > day_start:
             return None
         weighted = seconds = 0.0
+        cursor = day_start
         for slot in day_slots:
-            duration = (
-                min(slot.end, day_end) - max(slot.start, day_start)
-            ).total_seconds()
+            if not math.isfinite(float(slot.price)):
+                continue
+            begin = max(slot.start, day_start, cursor)
+            finish = min(slot.end, day_end)
+            if finish <= begin:
+                continue
+            if require_complete and begin > cursor:
+                return None
+            duration = (finish - begin).total_seconds()
             weighted += slot.price * duration
             seconds += duration
-        return weighted / seconds
+            cursor = finish
+        if require_complete and cursor < day_end:
+            return None
+        return weighted / seconds if seconds else None
 
     def _parse_price_data(self, *, horizon_end=None, quiet=False) -> list:
         """Read price sensor and return list[PriceSlot] for remaining slots up to horizon_end.
@@ -4038,6 +4048,7 @@ class PricingManager:
         no order of a plan it replaced."""
         controller = self._controller
         controller._dp_plan_holds = None
+        controller._dp_price_plan_diagnostics = None
         controller._dp_plan_saving = None
         controller._dp_plan_quarters = None
         controller._dp_plan_weekly_holds = None
@@ -4066,6 +4077,7 @@ class PricingManager:
         """The optimizer's holds (#888), kept apart from the schedule, which
         does not exist when nothing is charged. None: the previous allocator
         planned, and nothing is held (D2)."""
+        self._controller._dp_price_plan_diagnostics = getattr(plan, "planning_price_diagnostics", None)
         self._controller._dp_plan_holds = (
             frozenset(getattr(plan, "holds", None) or ())
             if decision_data.get("planner") == "optimizer"
@@ -4519,18 +4531,17 @@ class PricingManager:
             # intervals drain nothing either. Prices come from the full
             # cached feed, not ``slots``: callers pass only charge candidates
             # (the dashboard its selected slots, the diagnostics refresh none).
-            price_block = self._dp_price_discharge_threshold()
+            # Automatic averages are local-date specific; explicit thresholds
+            # remain fixed across the horizon.
+            price_blocks = self._dp_planning_discharge_thresholds(now, horizon_end)
             blocked_price_slots = None
-            if price_block is not None:
-                local_end = (
-                    horizon_end.replace(tzinfo=None)
-                    if horizon_end.tzinfo is None
-                    else horizon_end.astimezone(now.tzinfo).replace(tzinfo=None)
-                )
+            if price_blocks:
+                local_end = _in_frame_of(horizon_end, now).replace(tzinfo=None)
                 blocked_price_slots = [
                     slot
                     for slot in self.get_future_price_slots(horizon_end=local_end)
-                    if slot.price <= price_block
+                    if (threshold := price_blocks.get(slot.start.date())) is not None
+                    and slot.price <= threshold
                 ]
             idle_kwargs = dict(
                 held_until=held_until,
@@ -4906,11 +4917,13 @@ class PricingManager:
                 # that control is on (D4 stays in real time).
                 room_prices = export_prices
                 blocked = {s.start for s in self._curtailment_operation_blocked_slots(list(slots))}
-                floor_price = self._dp_price_discharge_threshold()
                 by_start = {s.start: s.price for s in (price_curve or slots)}
                 room_prices = {
                     t: p for t, p in room_prices.items()
-                    if t not in blocked and (floor_price is None or by_start.get(t, math.inf) > floor_price)
+                    if t not in blocked and (
+                        (floor_price := price_blocks.get(t.date())) is None
+                        or by_start.get(t, math.inf) > floor_price
+                    )
                 }
             # Weekly Full Charge pending (step 4): the optimizer plans the day
             # to touch 100 % by the window's end, with the fleet's charge curve
@@ -5115,6 +5128,23 @@ class PricingManager:
                 plan.projection_inputs = (usable, usable + headroom)
                 plan.panel_anchor = panel_anchor
                 decision_data["planner"] = getattr(plan, "planner", "allocator")
+                if decision_data["planner"] == "optimizer":
+                    day_start = now.replace(hour=0, minute=0, second=0, microsecond=0, tzinfo=None)
+                    published = self.price_slots_between(day_start, day_start + timedelta(days=2))
+                    plan.planning_price_diagnostics = {
+                        "evaluated_at": now.isoformat(),
+                        "horizon_end": horizon_end.isoformat(),
+                        "price_source": getattr(self._controller, "price_sensor", None),
+                        "published_today_slots": sum(s.start.date() == day_start.date() for s in published),
+                        "published_tomorrow_slots": sum(s.start.date() == (day_start + timedelta(days=1)).date() for s in published),
+                        "candidate_slots": len(set(slots)),
+                        "used_price_slots": getattr(plan, "used_price_slots", None),
+                        "eligible_charge_slots": getattr(plan, "eligible_charge_slots", None),
+                        "selected_charge_slots_full_horizon": len(plan.allocations),
+                        "stored_charge_kwh_full_horizon": round(plan.total_required_kwh, 6),
+                        "discharge_thresholds_by_date": {d.isoformat(): v for d, v in price_blocks.items()},
+                        "arbitrage_margin": margin,
+                    }
             if size_from_deadlines and not diagnostic_only:
                 # The scalar balance nets later solar against tonight's gap and
                 # stops at the room now; publish the need the plan actually found so should_charge,
@@ -9287,8 +9317,12 @@ class PricingManager:
     # Price-based discharge block
     # =========================================================================
 
-    def _dp_price_discharge_threshold(self) -> float | None:
-        """Return the DP discharge-block threshold, or None when inactive."""
+    def _dp_price_discharge_threshold(self, *, day: datetime | None = None) -> float | None:
+        """Return a fixed threshold or the automatic average for one local day.
+
+        Runtime keeps today's cached average. Future dates use only their own
+        complete published price day.
+        """
         controller = self._controller
         if (
             getattr(controller, "predictive_charging_mode", None)
@@ -9299,11 +9333,26 @@ class PricingManager:
         for threshold in (
             getattr(controller, "discharge_price_threshold", None),
             getattr(controller, "max_price_threshold", None),
-            getattr(controller, "_dp_daily_avg_price", None),
         ):
             if threshold is not None:
                 return threshold
-        return None
+        if day is not None:
+            return self._whole_day_average_price(day, require_complete=True)
+        return getattr(controller, "_dp_daily_avg_price", None)
+
+    def _dp_planning_discharge_thresholds(self, now: datetime, horizon_end: datetime) -> dict:
+        """Use each date's own automatic threshold in the extended projection."""
+        day = now.replace(hour=0, minute=0, second=0, microsecond=0, tzinfo=None)
+        end = _in_frame_of(horizon_end, now).replace(tzinfo=None)
+        result = {}
+        while day < end:
+            threshold = self._dp_price_discharge_threshold(
+                day=None if day.date() == now.date() else day
+            )
+            if threshold is not None:
+                result[day.date()] = threshold
+            day += timedelta(days=1)
+        return result
 
     def apply_price_discharge_block(self) -> None:
         """Set ``_price_based_discharge_blocked`` from current price vs threshold.

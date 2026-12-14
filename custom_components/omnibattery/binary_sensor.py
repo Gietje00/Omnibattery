@@ -1000,6 +1000,10 @@ class PredictiveChargingStatusSensor(BinarySensorEntity):
 
         if self.controller.predictive_charging_mode == "dynamic_pricing":
             attrs["price_data_status"] = getattr(self.controller, "_price_data_status", "not_evaluated")
+            # Health status is not the optimizer's full input horizon.
+            plan_prices = getattr(self.controller, "_dp_price_plan_diagnostics", None)
+            if isinstance(plan_prices, dict):
+                attrs["planning_price_diagnostics"] = dict(plan_prices)
             attrs["max_price_threshold"] = self.controller.max_price_threshold
             attrs["negative_price_charging_enabled"] = getattr(
                 self.controller, "negative_price_charging_enabled", False
