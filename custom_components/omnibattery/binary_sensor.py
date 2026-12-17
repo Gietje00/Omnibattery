@@ -660,6 +660,12 @@ class PredictiveChargingStatusSensor(BinarySensorEntity):
         self._attr_should_poll = True  # Poll to update state
         self._attr_entity_category = EntityCategory.DIAGNOSTIC
 
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        status = getattr(getattr(self.controller, "_pricing_mgr", None), "evaluation_status", None)
+        if status is not None:
+            self.async_on_remove(status.subscribe(self.async_write_ha_state))
+
     @property
     def is_on(self):
         """Return true if predictive charging is active."""
@@ -1044,6 +1050,21 @@ class PredictiveChargingStatusSensor(BinarySensorEntity):
             attrs["max_price_threshold"] = self.controller.max_price_threshold
             attrs["evaluation_time"] = schedule.evaluation_time.isoformat()
             attrs["price_integration_type"] = self.controller.price_integration_type
+
+        # Confirmation is independent of whether the plan has any grid-charge
+        # slots. Keep the existing attribute name for existing dashboard scripts.
+        if self.controller.predictive_charging_mode == "dynamic_pricing":
+            status = getattr(getattr(self.controller, "_pricing_mgr", None), "evaluation_status", None)
+            if status is not None:
+                evaluation = status.attributes()
+                attrs.update(evaluation)
+                if evaluation.get("evaluation_status") == "no_grid_charge":
+                    attrs["selected_hours"] = []
+                    attrs["charging_needed"] = False
+                # A schedule can be installed before notification/confirmation.
+                # Never report it as a new successful evaluation while in flight.
+                if "evaluation_time" not in evaluation and evaluation.get("evaluation_status") != "not_evaluated":
+                    attrs.pop("evaluation_time", None)
 
         return attrs
 

@@ -1,0 +1,110 @@
+# OmniBattery 2.0.4. Replace the existing file at:
+# /config/packages/omnibattery_laadplanning_status.yaml
+# Same entity IDs and unique ID. Do not install a second copy.
+input_text:
+  omni_laadplanning_verzoek:
+    name: OmniBattery laadplanning verzoekregistratie
+    max: 100
+
+script:
+  omni_laadplanning_herberekenen:
+    alias: OmniBattery laadplanning herberekenen
+    icon: mdi:refresh
+    description: Start een evaluatie en wacht op de bevestiging of concrete foutstatus.
+    mode: single
+    max_exceeded: silent
+    sequence:
+      - variables:
+          vorige_evaluatie: >-
+            {{ as_timestamp(state_attr('binary_sensor.omnibattery_predictive_charging_active', 'evaluation_time'), 0) }}
+          aangevraagd_op: "{{ as_timestamp(now()) }}"
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.omni_laadplanning_verzoek
+        data:
+          value: "{{ vorige_evaluatie }}|{{ aangevraagd_op }}"
+      - action: button.press
+        target:
+          entity_id: button.omnibattery_reevaluate_dynamic_pricing
+        continue_on_error: true
+      - wait_template: >-
+          {% set src = 'binary_sensor.omnibattery_predictive_charging_active' %}
+          {% set t = as_timestamp(state_attr(src, 'evaluation_finished_at'), 0) %}
+          {% set start = as_timestamp(state_attr(src, 'evaluation_started_at'), 0) %}
+          {{ states(src) not in ['unknown','unavailable']
+             and start >= (aangevraagd_op | float(0))
+             and t >= start
+             and state_attr(src, 'evaluation_status') in
+               ['completed','no_grid_charge','missing_price_data','waiting_forecast','error','cancelled'] }}
+        timeout: '00:02:00'
+        continue_on_timeout: true
+      - if:
+          - condition: template
+            value_template: "{{ wait.completed }}"
+        then:
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.omni_laadplanning_verzoek
+            data:
+              value: idle
+
+template:
+  - sensor:
+      - name: Omni laadplanning status
+        unique_id: omni_laadplanning_status_v1
+        default_entity_id: sensor.omni_laadplanning_status
+        state: >-
+          {% set src = 'binary_sensor.omnibattery_predictive_charging_active' %}
+          {% set t = as_timestamp(state_attr(src, 'evaluation_time'), 0) %}
+          {% set req = states('input_text.omni_laadplanning_verzoek').split('|') %}
+          {% set status = state_attr(src, 'evaluation_status') %}
+          {% set geldig = states(src) not in ['unknown','unavailable'] and t > 0 %}
+          {% set bevestigd = req | length == 2 and geldig and t > (req[0] | float(0)) and t >= (req[1] | float(0)) %}
+          {% if states(src) in ['unknown','unavailable'] or states('script.omni_laadplanning_herberekenen') in ['unknown','unavailable'] %}
+            Niet beschikbaar
+          {% elif status == 'calculating' or is_state('script.omni_laadplanning_herberekenen', 'on') %}
+            Berekenen…
+          {% elif status == 'missing_price_data' %}
+            Prijsdata ontbreekt
+          {% elif status in ['error','cancelled','waiting_forecast'] %}
+            Niet bevestigd
+          {% elif req | length == 2 and not bevestigd %}
+            Niet bevestigd
+          {% elif status in ['completed','no_grid_charge'] and geldig %}
+            Laatst berekend
+          {% else %}
+            Onbekend
+          {% endif %}
+        icon: >-
+          {% set s = this.state if this is defined and this is not none else 'unknown' %}
+          {% if s == 'Berekenen…' %}mdi:progress-clock
+          {% elif s == 'Laatst berekend' %}mdi:check-circle-outline
+          {% elif s in ['Niet bevestigd','Prijsdata ontbreekt','Niet beschikbaar'] %}mdi:alert-circle-outline
+          {% else %}mdi:clock-question-outline{% endif %}
+        attributes:
+          last_evaluation_local: >-
+            {% set t = as_timestamp(state_attr('binary_sensor.omnibattery_predictive_charging_active','evaluation_time'), 0) %}
+            {{ t | timestamp_custom('%d-%m-%Y %H:%M:%S', true) if t > 0 else 'Nog niet bekend' }}
+          evaluation_time: >-
+            {{ state_attr('binary_sensor.omnibattery_predictive_charging_active','evaluation_time') }}
+          request_time_local: >-
+            {% set r = states('input_text.omni_laadplanning_verzoek').split('|') %}
+            {{ (r[1] | float(0)) | timestamp_custom('%d-%m-%Y %H:%M:%S', true) if r | length == 2 and (r[1] | float(0)) > 0 else 'Geen openstaand verzoek' }}
+          price_status: >-
+            {{ state_attr('binary_sensor.omnibattery_predictive_charging_active','price_data_status') }}
+          evaluation_status: >-
+            {{ state_attr('binary_sensor.omnibattery_predictive_charging_active','evaluation_status') }}
+          evaluation_reason: >-
+            {{ state_attr('binary_sensor.omnibattery_predictive_charging_active','evaluation_reason') }}
+          duration_seconds: >-
+            {{ state_attr('binary_sensor.omnibattery_predictive_charging_active','evaluation_duration_seconds') }}
+          uitleg: >-
+            {% set src = 'binary_sensor.omnibattery_predictive_charging_active' %}
+            {% set s = state_attr(src, 'evaluation_status') %}
+            {% if s == 'no_grid_charge' %}Plan bevestigd, geen uitvoerbare netlaadvensters.
+            {% elif s == 'completed' %}Plan bevestigd.
+            {% elif s == 'missing_price_data' %}Geen bruikbare prijsintervallen; geen nieuwe bevestiging.
+            {% elif s == 'waiting_forecast' %}Wacht op de zonneprognose; geen nieuwe bevestiging.
+            {% elif s == 'error' %}Berekening mislukt: {{ state_attr(src,'evaluation_reason') }}.
+            {% elif s == 'cancelled' %}Berekening afgebroken.
+            {% else %}Wacht op een nieuwe berekening.{% endif %}

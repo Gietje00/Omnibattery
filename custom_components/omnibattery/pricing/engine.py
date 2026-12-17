@@ -11,7 +11,7 @@ but the runtime *state* stays on the controller by reference
 ``binary_sensor.py`` read it and the PD section of the control loop consumes the
 discharge block. The manager reaches all controller state and collaborators via
 ``self._controller``; price math goes straight to the pure ``calculations``
-helpers. No persistence (no Store).
+helpers. Confirmation history is persisted separately, never the active plan.
 """
 from __future__ import annotations
 
@@ -104,6 +104,7 @@ from . import (
 from ..notifications import async_dismiss, async_notify, language
 from ..notifications import plan as notifications
 from .calculations import normalize_price_slots
+from .evaluation_status import EvaluationStatus
 from .chronological import (
     ENERGY_TOLERANCE_KWH,
     ChronologicalEvaluationRequest,
@@ -337,6 +338,7 @@ class PricingManager:
     def __init__(self, hass: "HomeAssistant", controller: Any) -> None:
         self._hass = hass
         self._controller = controller
+        self.evaluation_status = EvaluationStatus()
         self._last_dp_notification_key: tuple | None = None
         # The slot-start notice took the plan's card (#955).
         self._slot_start_shown = False
@@ -4941,6 +4943,7 @@ class PricingManager:
                 if full_by is not None and len(weekly_room) < len(eligible)
                 else None
             )
+            plan_efficiency, plan_efficiency_source = effective_round_trip_efficiency(self._controller)
             evaluation = yield (
                 ChronologicalEvaluationRequest(
                     now=now,
@@ -4958,7 +4961,7 @@ class PricingManager:
                     slot_ceilings=slot_ceilings,
                     required_from_deadlines=size_from_deadlines,
                     import_value_efficiency=(
-                        effective_round_trip_efficiency(self._controller)[0]
+                        plan_efficiency
                         if value_deadlines
                         else None
                     ),
@@ -5144,6 +5147,10 @@ class PricingManager:
                         "stored_charge_kwh_full_horizon": round(plan.total_required_kwh, 6),
                         "discharge_thresholds_by_date": {d.isoformat(): v for d, v in price_blocks.items()},
                         "arbitrage_margin": margin,
+                        "round_trip_efficiency": plan_efficiency,
+                        "round_trip_efficiency_source": plan_efficiency_source,
+                        "solar_timeline_source": solar_source,
+                        "solar_effective_kwh": round(timeline.timeline_effective_kwh, 6),
                     }
             if size_from_deadlines and not diagnostic_only:
                 # The scalar balance nets later solar against tonight's gap and
@@ -5591,16 +5598,87 @@ class PricingManager:
         if lock is None:
             lock = self.__dict__["_dp_eval_lock"] = asyncio.Lock()
         async with lock:
-            await self._evaluate_dynamic_pricing_unlocked(
-                horizon=horizon, extended_horizon=extended_horizon
-            )
+            status = self.evaluation_status
+            status.start(getattr(horizon, "value", str(horizon)))
+            try:
+                outcome = await self._evaluate_dynamic_pricing_unlocked(
+                    horizon=horizon, extended_horizon=extended_horizon
+                )
+            except asyncio.CancelledError:
+                await status.finish("cancelled", "evaluation_cancelled")
+                raise
+            except Exception as exc:
+                await status.finish("error", type(exc).__name__)
+                _LOGGER.exception("Dynamic pricing: evaluation failed")
+                raise
+            else:
+                # The planner explicitly reports every terminal branch. A
+                # missing outcome must never confirm a stale or empty plan.
+                state, reason, count = outcome or ("error", "missing_outcome", None)
+                decision = getattr(self._controller, "_last_decision_data", None)
+                if isinstance(decision, dict) and state in ("completed", "no_grid_charge", "missing_price_data"):
+                    status.record_plan(decision)
+                await status.finish(state, reason, selected_count=count)
+
+    def _evaluation_input_diagnostics(self, now, control_end, planning_end, slots, plan_slots, decision):
+        """Summarize published and usable local-wall-clock price coverage.
+
+        Prices are normalized for DST by the pricing adapter; coverage here is
+        therefore in the same wall-clock hours as the optimizer, not billed
+        elapsed time. Overlapping records must not hide missing intervals.
+        """
+        day = now.replace(hour=0, minute=0, second=0, microsecond=0, tzinfo=None)
+        published = self.price_slots_between(day, day + timedelta(days=2))
+        actual_end = planning_end or self.energy_horizon_end(now)
+
+        def summarize(items, date, start=None, end=None):
+            begin = datetime.combine(date, dt_time.min)
+            finish = begin + timedelta(days=1)
+            begin, finish = max(begin, start or begin), min(finish, end or finish)
+            prices = sorted({
+                slot for slot in items
+                if slot.end > begin and slot.start < finish and math.isfinite(slot.price)
+            }, key=lambda slot: (slot.start, slot.end))
+            cursor = begin
+            covered = 0.0
+            for slot in prices:
+                left, right = max(slot.start, cursor), min(slot.end, finish)
+                if right > left:
+                    covered += (right - left).total_seconds() / 3600
+                    cursor = right
+            expected = max(0.0, (finish - begin).total_seconds() / 3600)
+            return {
+                "slots": len(prices),
+                "hours": round(covered, 3),
+                "missing_hours": round(max(0.0, expected - covered), 3),
+                "min": min((slot.price for slot in prices), default=None),
+                "max": max((slot.price for slot in prices), default=None),
+            }
+
+        tomorrow = (day + timedelta(days=1)).date()
+        efficiency, source = effective_round_trip_efficiency(self._controller)
+        return {
+            "control_horizon_end": control_end.isoformat(),
+            "planning_horizon_end": actual_end.isoformat(),
+            "planning_horizon_reason": decision.get("planning_horizon_reason"),
+            "published_today": summarize(published, day.date()),
+            "published_tomorrow": summarize(published, tomorrow),
+            "candidate_today": summarize(plan_slots, day.date(), now, actual_end),
+            "candidate_tomorrow": summarize(plan_slots, tomorrow, now, actual_end),
+            "control_candidate_count": len(slots),
+            "round_trip_efficiency": efficiency,
+            "round_trip_efficiency_source": source,
+            "min_arbitrage_margin": getattr(self._controller, "min_arbitrage_margin", None),
+            "remaining_solar_kwh": decision.get("remaining_solar_kwh"),
+            "tomorrow_solar_kwh": decision.get("tomorrow_solar_kwh"),
+        }
 
     async def _evaluate_dynamic_pricing_unlocked(
         self,
         *,
         horizon: DynamicPricingEvaluationHorizon,
         extended_horizon: bool = False,
-    ) -> None:
+    ) -> tuple[str, str, int | None]:
         """Build a dynamic-pricing calendar for an explicit energy horizon.
 
         ``DAILY`` is reserved for the scheduled 00:05 evaluation. All later
@@ -5617,12 +5695,6 @@ class PricingManager:
 
         now = self._now()
         today = now.date()
-
-        # Any evaluation that already sees tomorrow's prices (a rolling-window
-        # provider at the 00:05 DAILY, or a later rebuild) has nothing left for
-        # the publication trigger to add, so disarm it for today.
-        if self._prices_reach_beyond_today(now):
-            self._controller._dp_price_publication_reeval_date = today
 
         # A new full-day evaluation starts a fresh diagnostic snapshot.  Later
         # balance-only re-evaluations intentionally leave it intact.
@@ -5670,7 +5742,7 @@ class PricingManager:
                     self._controller._dp_eval_retry_count,
                     SOLAR_FORECAST_DAILY_RETRY_LIMIT,
                 )
-                return
+                return "waiting_forecast", "solar_forecast_not_published", None
 
         _LOGGER.info(
             "Dynamic pricing: running %s-horizon evaluation at %s",
@@ -5690,17 +5762,21 @@ class PricingManager:
 
         # Ensure service-based provider slots are current before evaluating.
         await self._maybe_refresh_service_prices(force=True)
+        # Use the refreshed price feed for the publication guard, not yesterday's
+        # cache. The normal publication trigger still waits for a slot to end.
+        tomorrow_prices = self._prices_reach_beyond_today(now)
+        if tomorrow_prices:
+            self._controller._dp_price_publication_reeval_date = today
 
-        planning_end = None
+        legacy_daily = (
+            horizon is DynamicPricingEvaluationHorizon.DAILY
+            and not get_configured_solar_forecast_sensor(self._controller, "remaining")
+        )
+        planning_end = self._extended_planning_end(now) if tomorrow_prices or not legacy_daily else None
         # Step 1: Energy balance.  The full-day forecast is valid only for the
         # scheduled 00:05 run.  Any later reconstruction starts from the live
         # remainder, including already-produced solar.
-        if (
-            horizon is DynamicPricingEvaluationHorizon.DAILY
-            and not get_configured_solar_forecast_sensor(
-                self._controller, "remaining"
-            )
-        ):
+        if legacy_daily and planning_end is None:
             decision_data = await self._controller._should_activate_grid_charging()
             decision_data["planning_horizon_reason"] = "daily_evaluation"
         else:
@@ -5708,7 +5784,6 @@ class PricingManager:
             # (#710). The 00:05 run too: a feed that already holds tomorrow
             # then (a fixed-tariff template) planned it to midnight, and the
             # first re-plan, on the extended horizon, dropped a slot mid-charge.
-            planning_end = self._extended_planning_end(now)
             decision_data = await self._evaluate_remaining_grid_charging(
                 now=now, **({"horizon_end": planning_end} if planning_end else {})
             )
@@ -5767,6 +5842,9 @@ class PricingManager:
             if planning_end
             else slots
         )
+        self.evaluation_status.record_inputs(self._evaluation_input_diagnostics(
+            now, price_horizon, planning_end, slots, plan_slots, decision_data
+        ))
         if slots:
             # The whole local day, elapsed hours included: the reference must
             # not move with the hour of the evaluation (#569). A feed that no
@@ -5805,7 +5883,7 @@ class PricingManager:
                 self._controller._dp_eval_retry_count = 0
                 _LOGGER.info("Dynamic pricing: no charging needed and no price data available")
                 await self._send_dynamic_pricing_notification(decision_data=decision_data, schedule=None)
-                return
+                return "missing_price_data", "no_price_slots", None
             # A deficit or pending opportunistic target needs prices: retry.
             # The control loop retries every 15 min in the first hour, then
             # every 30 min for the rest of the day (a provider can publish
@@ -5818,7 +5896,7 @@ class PricingManager:
                 now.strftime("%H:%M"),
                 self._controller._dp_eval_retry_count,
             )
-            return
+            return "missing_price_data", "no_price_slots", None
 
         # Step 3: Build the two independent candidate calendars.  Deficit
         # selection keeps the established price ceiling/arbitrage behaviour.
@@ -5900,6 +5978,7 @@ class PricingManager:
             decision_data["deferred_to_next_day"] = bool(
                 full_plan is not None
                 and full_plan.allocations
+                and chronological_plan is not None
                 and not chronological_plan.allocations
             )
         if not decision_data.get("should_charge", False) and not (
@@ -5908,15 +5987,16 @@ class PricingManager:
             # Nothing needed: keep the informational calendar below, with
             # the existing no-charge semantics.
             chronological_plan = None
-            self._build_chronological_plan(
-                now=eval_now,
-                slots=plan_slots,
-                decision_data=decision_data,
-                price_ceiling=ceiling,
-                diagnostic_only=True,
-                slot_ceilings=slot_ceilings,
-                planning_end=planning_end,
-            )
+            if decision_data.get("planner") != "optimizer":
+                self._build_chronological_plan(
+                    now=eval_now,
+                    slots=plan_slots,
+                    decision_data=decision_data,
+                    price_ceiling=ceiling,
+                    diagnostic_only=True,
+                    slot_ceilings=slot_ceilings,
+                    planning_end=planning_end,
+                )
         if decision_data.get("planner") == "optimizer":
             # The optimizer decides the negative-price charge too (switch on:
             # what pays; off: a negative price counts as 0, D3). The separate
@@ -6083,7 +6163,12 @@ class PricingManager:
             else:
                 _LOGGER.warning("Dynamic pricing: no slots selected (all above thresholds?)")
             await self._send_dynamic_pricing_notification(decision_data=decision_data, schedule=None)
-            return
+            return (
+                "no_grid_charge",
+                "deferred_to_next_day" if decision_data.get("deferred_to_next_day")
+                else str(decision_data.get("chronological_plan_reason") or "no_eligible_slots"),
+                0,
+            )
 
         # A negative-price solar-surplus slot remains protected from discharge,
         # but it is still a valid import opportunity when spare headroom exists.
@@ -6205,7 +6290,7 @@ class PricingManager:
                 await self._send_dynamic_pricing_notification(
                     decision_data=decision_data, schedule=None
                 )
-                return
+                return "no_grid_charge", "protected_solar_windows", 0
             self._build_curtailment_plan(
                 slots,
                 [slot for slot in selected if _safe(slot)],
@@ -6358,6 +6443,7 @@ class PricingManager:
             len(selected), selected_hours, avg_price, self._get_price_unit(), schedule_type, charging_needed
         )
         await self._send_dynamic_pricing_notification(decision_data=decision_data, schedule=schedule)
+        return "completed", "schedule_published", len(selected)
 
     async def _send_dynamic_pricing_notification(
         self,

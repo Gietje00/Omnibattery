@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.0.4] - 2026-12-17
+
+### Fixed
+
+- A valid, empty dynamic-pricing plan now has a completion timestamp. The predictive status entity reports attempts, termination reasons and duration independently from net charge windows; only successful evaluations update the confirmation, retained across restarts.
+- Preserve the optimizer’s economic diagnostics when it deliberately selects no grid charging instead of replacing them with an allocator-only estimate.
+- A scheduled daily calculation using a legacy today-only forecast sensor also considers tomorrow when a safe extended horizon exists.
+- Expose published and candidate price coverage for today and tomorrow, actual planning horizon, solar forecast source, effective round-trip efficiency and deferred charging diagnostics.
+- Retain v2.0.3 P1 solar-only charging protections unchanged.
+
 ## [2.0.3] - 2026-12-17
 
 ### Fixed
