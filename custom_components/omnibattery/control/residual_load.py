@@ -38,6 +38,7 @@ Three things this module is careful about, each of which was a real defect:
 from __future__ import annotations
 
 import logging
+import math
 
 from homeassistant.util import dt as dt_util
 
@@ -219,6 +220,60 @@ def primary_coordinator(controller):
     if not able:
         return None
     return min(able, key=lambda c: discharge_order_key(controller, c))
+
+
+def hold_solar_charge_ceiling_w(controller, grid_w) -> float:
+    """Maximum automatic AC charge compatible with zero additional grid import.
+
+    The raw, transformed P1 reading already includes battery charging. Remove
+    only the measured AC consumption of batteries we can actually stop. Never
+    credit a manual/backup/autonomous battery's consumption or DC PV cell power
+    as spare AC energy. Missing telemetry gives no credit; a missing meter
+    gives no charging allowance at all.
+
+    A positive P1 reading therefore takes watts away from the present charge;
+    if all of that charge is needed by the house the allowance is zero. When
+    P1 exports, the export can be added to the existing measured charge.
+    """
+    if grid_w is None or not math.isfinite(grid_w):
+        return 0.0
+    ac_charge_w = 0.0
+    for coordinator in automatic_batteries(controller):
+        if getattr(coordinator, "rs485_user_disabled", False):
+            continue
+        if any(
+            callable(check := getattr(controller, name, None)) and check(coordinator)
+            for name in ("_is_manual_slot_owned", "_is_backup_function_active")
+        ):
+            continue
+        is_excluded = getattr(getattr(controller, "_non_responsive", None), "is_excluded", None)
+        if callable(is_excluded) and is_excluded(coordinator):
+            continue
+        try:
+            contribution = _battery_ac_power_w(coordinator)
+        except (TypeError, ValueError, KeyError):
+            contribution = None
+        if contribution is not None and math.isfinite(contribution):
+            # Positive AC contribution is a discharge, not spare PV. Removing
+            # it also prevents using a just-stopped battery as a solar source.
+            ac_charge_w -= contribution
+    ceiling = max(0.0, ac_charge_w - grid_w)
+    # Commands are allocated in 5 W increments. Round down, never up.
+    ceiling = math.floor(ceiling / 5.0) * 5.0
+    if ceiling < float(getattr(controller, "min_charge_power", 0) or 0):
+        return 0.0
+    return ceiling
+
+
+def limit_hold_charge_allocation(allocation: dict, ceiling: float) -> dict:
+    """Trim final rounded shares, never increase one or bypass phase limits."""
+    remaining = ceiling
+    limited = {}
+    for coordinator, power in allocation.items():
+        granted = min(power, math.floor(remaining / 5.0) * 5.0)
+        limited[coordinator] = granted
+        remaining -= granted
+    return limited
 
 
 # ---------------------------------------------------------------------------

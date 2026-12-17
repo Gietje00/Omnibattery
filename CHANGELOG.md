@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.3] - 2026-12-17
+
+### Fixed
+
+- Solar-only charging during a planned battery hold is capped by the raw grid meter and measured AC battery power. Household demand has priority, including during deadband, repeated meter reports, initial commands and relay dwell. Stale or missing grid readings stop automatic hold charging. Planned grid charging and manual control keep their existing behavior.
+- Daily Operation distinguishes material instantaneous grid draw during a solar-only hold from actual solar absorption; direct DC solar is not mislabeled as AC grid charging.
+
 ## [2.0.1] - 2026-12-13
 
 ### Added

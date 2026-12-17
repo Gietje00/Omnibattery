@@ -242,7 +242,10 @@ from .const import (
 from .infra.lifecycle import is_reload_pending
 from .control.autonomous_mode import AutonomousBatteryModeManager
 from .control.charge_delay import ChargeDelayManager, _plan_owns_delay
-from .control.residual_load import apply_guards, guards_pending
+from .control.residual_load import (
+    apply_guards, guards_pending, hold_solar_charge_ceiling_w,
+    limit_hold_charge_allocation,
+)
 from .drivers.base import (
     AC_REGISTER_ONLY,
     DELIVERED_AC_POWER_KEY,
@@ -1782,6 +1785,9 @@ class ChargeDischargeController:
             getattr(self, "grid_charging_active", False)
             or getattr(self, "_realtime_price_charging", False)
         )
+        solar_only_hold = (
+            not grid_active and ChargeDischargeController.discharge_held_for_later(self)
+        )
         solar_power_w = None
         tracker = getattr(self, "_consumption_tracker", None)
         read_solar = getattr(tracker, "_read_total_solar_power_kw", None)
@@ -1806,6 +1812,17 @@ class ChargeDischargeController:
                 getattr(self, "previous_sensor", None), math.nan
             )
         )
+        if solar_only_hold and not math.isfinite(raw_grid_power_kw):
+            # A filtered/adjusted PD reading is not evidence of physical P1
+            # export. Read the meter itself if the accumulator has no sample.
+            transform = getattr(self, "_apply_meter_transform", None)
+            state_get = getattr(getattr(getattr(self, "hass", None), "states", None), "get", None)
+            meter_id = getattr(self, "consumption_sensor", None)
+            grid_power_w = math.nan
+            if callable(transform) and callable(state_get) and meter_id:
+                grid_power_w = self._daily_operation_float(
+                    transform(state_get(meter_id)), math.nan
+                )
         total_capacity = 0.0
         total_stored = 0.0
         for coordinator in getattr(self, "coordinators", ()):
@@ -1829,6 +1846,7 @@ class ChargeDischargeController:
         action_mask = 0
         direct_solar_charge = False
         external_ac_charge = False
+        ac_charge_power_w = 0.0
         explicit_grid_charge = False
         ac_grid_draw_with_direct_pv = False
         for coordinator in getattr(self, "coordinators", ()):
@@ -1893,6 +1911,10 @@ class ChargeDischargeController:
                 else:
                     external_ac_charge = True
                 ac_draws_from_grid = math.isfinite(ac_power) and ac_power < -10.0
+                if ac_draws_from_grid:
+                    ac_charge_power_w += -ac_power
+                elif direct_pv_w <= 10.0 and not math.isfinite(ac_power):
+                    ac_charge_power_w += cell_power
                 if grid_active and (
                     not math.isfinite(ac_power) or ac_draws_from_grid
                 ):
@@ -1920,7 +1942,19 @@ class ChargeDischargeController:
             )
             if direct_solar_charge:
                 action_mask |= ACTION_SOLAR_CHARGE
-            if external_ac_charge:
+            if solar_only_hold and ac_charge_power_w > 10.0 and math.isfinite(grid_power_w):
+                # In a solar-only hold, even a short real import means some
+                # of the AC charge displaced household solar. The quarter-hour
+                # net-energy threshold must not hide that behind "solar".
+                grid_part = min(ac_charge_power_w, max(0.0, grid_power_w))
+                if grid_part > 10.0:
+                    action_mask |= ACTION_GRID_CHARGE
+                if ac_charge_power_w - grid_part > 10.0:
+                    if solar_measured or grid_power_w < -10.0 or direct_solar_charge:
+                        action_mask |= ACTION_SOLAR_CHARGE
+                    else:
+                        action_mask |= ACTION_GRID_CHARGE
+            elif external_ac_charge:
                 if solar_measured and not grid_active and not material_grid_energy:
                     action_mask |= ACTION_SOLAR_CHARGE
                 else:
@@ -1929,7 +1963,7 @@ class ChargeDischargeController:
             # as grid-fed once its accumulated net import is material; an
             # instantaneous positive meter sample is no longer sufficient.
             if explicit_grid_charge or (
-                ac_grid_draw_with_direct_pv and material_grid_energy
+                ac_grid_draw_with_direct_pv and material_grid_energy and not solar_only_hold
             ):
                 action_mask |= ACTION_GRID_CHARGE
         elif measured:
@@ -1961,7 +1995,16 @@ class ChargeDischargeController:
                     net_grid_energy_kwh is not None
                     and net_grid_energy_kwh > _DAILY_OPERATION_GRID_CHARGE_ENERGY_KWH
                 )
-                if solar_measured and not grid_active and not material_grid_energy:
+                if solar_only_hold and math.isfinite(grid_power_w):
+                    grid_part = min(charge_power, max(0.0, grid_power_w))
+                    if grid_part > 10.0:
+                        action_mask |= ACTION_GRID_CHARGE
+                    if charge_power - grid_part > 10.0:
+                        action_mask |= (
+                            ACTION_SOLAR_CHARGE if solar_measured or grid_power_w < -10.0
+                            else ACTION_GRID_CHARGE
+                        )
+                elif solar_measured and not grid_active and not material_grid_energy:
                     action_mask |= ACTION_SOLAR_CHARGE
                 else:
                     action_mask |= ACTION_GRID_CHARGE
@@ -4051,11 +4094,11 @@ class ChargeDischargeController:
 
     def discharge_held_for_later(self) -> bool:
         """A plan hold keeps stored energy for later: the house buys now."""
-        if _DAILY_OPERATION_HOLD_SOURCES & set(self._global_discharge_blockers):
+        if _DAILY_OPERATION_HOLD_SOURCES & set(getattr(self, "_global_discharge_blockers", {}) or {}):
             return True
         return any(
             _DAILY_OPERATION_HOLD_SOURCES & set(blocks)
-            for blocks in self._battery_discharge_blockers.values()
+            for blocks in (getattr(self, "_battery_discharge_blockers", {}) or {}).values()
         )
 
     def get_discharge_blockers(self, coordinator=None) -> dict:
@@ -10698,12 +10741,19 @@ class ChargeDischargeController:
         self._check_missing_configured_sensors()
         consumption_state = self.hass.states.get(self.consumption_sensor)
         sensor_raw = self._apply_meter_transform(consumption_state)
+        solar_only_hold = ChargeDischargeController.discharge_held_for_later(self)
         if sensor_raw is None:
             self._log_consumption_sensor_issue(consumption_state)
+            if solar_only_hold and self.previous_power > 0:
+                await self._stop_all_batteries_for_block("charge")
             if self._phase_safety_pending:
                 await self._apply_phase_safety_review()
             return
         self._consumption_sensor_issue = None
+        # The predictive grid-charge owner has already returned above. Only
+        # normal automatic solar absorption during a hold is capped here.
+        hold_ceiling = hold_solar_charge_ceiling_w(self, sensor_raw) if solar_only_hold else None
+        hold_charge_pending = hold_ceiling is not None and self.previous_power > hold_ceiling
 
         # Detect real sensor publications, even when the numeric value is unchanged.
         previous_report_time = self._last_sensor_report_time
@@ -10737,6 +10787,10 @@ class ChargeDischargeController:
             or self._sensor_is_within_stale_tolerance(sensor_report_time, now)
         )
 
+        if solar_only_hold and not sensor_within_stale_tolerance:
+            hold_ceiling = 0.0
+            hold_charge_pending = self.previous_power > 0
+
         if is_stale and not has_new_control_sample:
             self._stale_cycles += 1
         else:
@@ -10757,6 +10811,7 @@ class ChargeDischargeController:
                 # A quiet meter is not evidence the guards have nothing to do:
                 # it can read on target precisely because another regulator is
                 # carrying the load. See control/residual_load.guards_pending.
+                and not hold_charge_pending
                 and not guards_pending(self, sensor_raw)
             ):
                 if DEBUG_CONTROL_LOOP_DETAIL:
@@ -10876,6 +10931,7 @@ class ChargeDischargeController:
             and not blocked_active_changed
             and not self._phase_safety_pending
             and abs(sensor_actual - active_target) < self.deadband
+            and not hold_charge_pending
             and not guards_pending(self, sensor_actual + uncommanded_charge)
         ):
             if DEBUG_CONTROL_LOOP_DETAIL:
@@ -11007,12 +11063,16 @@ class ChargeDischargeController:
                 elif not is_charging and abs(self.previous_power) > limit:
                     self.previous_power = -limit
 
+            if is_charging and hold_ceiling is not None:
+                self.previous_power = min(self.previous_power, hold_ceiling)
             # Select batteries via load sharing, then distribute power
             selected_batteries = self._power_distribution._select_batteries_for_operation(abs(self.previous_power), available_batteries, is_charging)
             power_allocation = self._power_distribution._distribute_power_by_limits(abs(self.previous_power), selected_batteries, is_charging)
             requested_initial_power = self.previous_power
+            if is_charging and hold_ceiling is not None:
+                power_allocation = limit_hold_charge_allocation(power_allocation, hold_ceiling)
             assigned_initial_power = sum(power_allocation.values())
-            if self._phase_power_limiter.enabled:
+            if self._phase_power_limiter.enabled or (is_charging and hold_ceiling is not None):
                 self.previous_power = (
                     assigned_initial_power if is_charging else -assigned_initial_power
                 )
@@ -11299,6 +11359,16 @@ class ChargeDischargeController:
                 )
                 new_power = clamped
 
+        # Final solar-only hold cap: use physical P1, not filtered, adjusted
+        # or hourly-balance target. Runs AFTER min power, relay dwell and ICP,
+        # so they cannot increase charging into a household deficit.
+        if new_power > 0 and hold_ceiling is not None and new_power > hold_ceiling:
+            _LOGGER.debug(
+                "Solar-only hold: limiting charge %.0fW -> %.0fW (P1 %.0fW)",
+                new_power, hold_ceiling, sensor_raw,
+            )
+            new_power = hold_ceiling
+
         if DEBUG_CONTROL_LOOP_DETAIL:
             _LOGGER.debug("ChargeDischargeController: sensor_actual=%fW, previous_power=%fW, new_power=%fW (available: %d batteries)",
                          sensor_actual, self.previous_power, new_power, len(available_batteries))
@@ -11370,6 +11440,8 @@ class ChargeDischargeController:
         selected_batteries = self._power_distribution._select_batteries_for_operation(abs(new_power), available_batteries, is_charging)
         requested_distributed_power = new_power
         power_allocation = self._power_distribution._distribute_power_by_limits(abs(new_power), selected_batteries, is_charging)
+        if is_charging and hold_ceiling is not None:
+            power_allocation = limit_hold_charge_allocation(power_allocation, hold_ceiling)
         assigned_power = sum(power_allocation.values())
         # Each battery's share is rounded to 5 W, so up to 2.5 W per battery can
         # go missing without any phase cap; a real cap always cuts whole 5 W steps.
@@ -11377,7 +11449,7 @@ class ChargeDischargeController:
             assigned_power + 2.5 * len(selected_batteries) + 1
             < abs(requested_distributed_power)
         )
-        if self._phase_power_limiter.enabled:
+        if self._phase_power_limiter.enabled or (is_charging and hold_ceiling is not None):
             new_power = assigned_power if is_charging else -assigned_power
 
         self._log_power_command_plan(

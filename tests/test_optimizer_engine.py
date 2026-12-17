@@ -1192,7 +1192,7 @@ def test_room_prices_leave_out_slots_where_the_battery_may_not_discharge(monkeyp
     # threshold, with price discharge control on, is no room slot.
     from custom_components.omnibattery.pricing.engine import PricingManager
 
-    monkeypatch.setattr(PricingManager, "_dp_price_discharge_threshold", lambda self: 0.15)
+    monkeypatch.setattr(PricingManager, "_dp_price_discharge_threshold", lambda self, day=None: 0.15)
     outcome, _c = _room_engine(monkeypatch)
     req = outcome.request
     prices = {s.start: s.price for s in req.price_slots}
