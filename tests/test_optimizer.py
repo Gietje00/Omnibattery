@@ -1655,3 +1655,102 @@ def test_the_plan_names_the_holds_whose_paid_start_no_charge_used():
     before = {s for s in plan.holds if s.end <= charge.start}
     assert before and before <= plan.paid_holds
     assert not any(s.start >= charge.start for s in plan.paid_holds)
+
+
+def test_masked_night_charge_respects_actual_house_load_and_grid_cap():
+    """A cheap blocked night slot still has a real household load on the grid."""
+    from dataclasses import replace
+    from custom_components.omnibattery.pricing.optimizer import _slot_groups
+    from custom_components.omnibattery.pricing.plan_inputs import battery_idle_intervals
+
+    request = _request([0.3129, 0.41, 0.41, 0.41], house=[0.6, 0.6, 0.6, 0.6],
+                       usable=0.0, soc=12.0, cap=8.0, room=6.88, power=4.0,
+                       discharge=4.0)
+    intervals = battery_idle_intervals(
+        [(i.start, i.end) for i in request.intervals], [0.6] * 4, [0.0] * 4,
+        held_until=None, limit_kw=4.6, fleet_blocks=[],
+        block_matches=lambda _interval, _block: False,
+        blocked_price_slots=[request.price_slots[0]], tz=None,
+    )
+    request = replace(request, intervals=tuple(intervals), grid_ceiling_kw=4.6,
+                      import_value_efficiency=0.90)
+    q = _slot_groups(request)[0][1][0]
+    assert q.house_kwh == pytest.approx(0.6)
+    assert q.discharge_kwh == 0.0
+    assert q.discharge_restricted
+    assert q.ceiling_kwh == pytest.approx(1.15)
+    plan = optimize_charge(request).plan
+    assert plan.allocations
+    first = plan.optimizer_slot_decisions[0]
+    assert first["grid_charge_capacity_stored_kwh"] == pytest.approx(0.55 * math.sqrt(0.9), abs=1e-6)
+    assert 0 < first["stored_charge_kwh"] <= first["grid_charge_capacity_stored_kwh"]
+    assert first["net_grid_cost_eur"] >= 0.6 * 0.3129
+    assert first["discharge_restricted"] is True
+
+
+def test_masked_slot_never_offers_deliberate_battery_export():
+    from dataclasses import replace
+
+    request = _request([0.30, 0.10], house=0.0, usable=4.0, soc=60.0,
+                       cap=8.0, room=6.88, discharge=4.0)
+    first, second = request.intervals
+    request = replace(
+        request, intervals=(replace(first, optimizer_flow=(0.0, 0.0, 0.0)), second),
+        export_prices={request.price_slots[0].start: 1.0},
+        sell_allowed=True, sell_power_kw=4.0,
+    )
+    plan = optimize_charge(request).plan
+    assert not plan.sales
+    assert plan.trajectory[0][1] == pytest.approx(4.0)
+    assert plan.optimizer_slot_decisions[0]["action"] == "normal"
+
+
+def test_optimizer_decisions_have_local_action_and_full_horizon_tradeoff():
+    from dataclasses import replace
+    request = replace(_request([0.16] * 4 + [0.41] * 4, house=0.2, usable=0.5),
+                      hold_allowed=True)
+    plan = optimize_charge(request).plan
+    rows = plan.optimizer_slot_decisions
+    assert len(rows) == len(request.price_slots)
+    assert rows[0]["usable_start_kwh"] == pytest.approx(request.usable_initial_kwh)
+    assert rows[-1]["usable_end_kwh"] == pytest.approx(plan.trajectory[-1][1], abs=1e-6)
+    assert all(row["normal_alternative_extra_objective_eur"] >= -1e-5 for row in rows)
+    assert any(row["action"] != "normal" for row in rows)
+
+
+def test_december_evening_to_next_day_uses_real_night_house_load():
+    """Representative 8 kWh evening-to-morning scenario (not a measured replay)."""
+    from dataclasses import replace
+    from custom_components.omnibattery.pricing.plan_inputs import battery_idle_intervals
+
+    now = datetime(2026, 12, 20, 19, 30)
+    # Tonight is expensive, then a cheap overnight run, then two day peaks.
+    prices = ([0.39] * 4 + [0.37] * 4 + [0.345] * 4 + [0.32] * 6
+              + [0.33] * 4 + [0.3129] * 19 + [0.32] * 4
+              + [0.39] * 20 + [0.375] * 8 + [0.40] * 28 + [0.34] * 10)
+    houses = [0.25 if i < 12 else 0.12 if i < 45 else 0.25 for i in range(len(prices))]
+    solars = [0.06 if 65 <= i < 81 else 0.0 for i in range(len(prices))]
+    slots = tuple(PriceSlot(now + i * Q, now + (i + 1) * Q, p)
+                  for i, p in enumerate(prices))
+    intervals = battery_idle_intervals(
+        [(s.start, s.end) for s in slots], houses, solars,
+        held_until=None, limit_kw=4.6, fleet_blocks=[],
+        block_matches=lambda _interval, _block: False,
+        blocked_price_slots=[s for s in slots if s.price <= (0.33 if s.start.date() == now.date() else 0.36)],
+        tz=None,
+    )
+    original = _request(prices, house=houses, solar=solars, cap=8.0, soc=65.0,
+                        usable=4.24, room=6.88, power=4.0, discharge=4.0)
+    request = replace(original, now=now, horizon_end=slots[-1].end,
+                      intervals=tuple(intervals), price_slots=slots, grid_ceiling_kw=4.6,
+                      import_value_efficiency=0.90, import_value_margin=0.01,
+                      hold_allowed=True)
+    plan = optimize_charge(request).plan
+    assert any(a.slot.start.date() > now.date() and a.slot.price < 0.33 for a in plan.allocations)
+    assert any(end.date() == now.date() for end, _kwh, _p in plan.house_delivery)
+    assert all(-1e-8 <= e <= 6.88 + 1e-8 for _end, e in plan.trajectory)
+    for row in plan.optimizer_slot_decisions:
+        assert row["stored_charge_kwh"] <= row["grid_charge_capacity_stored_kwh"] + 1e-6
+    assert any(row["discharge_restricted"] and row["house_kwh"] > 0
+               for row in plan.optimizer_slot_decisions)
+    assert plan.plan_saving >= -0.01

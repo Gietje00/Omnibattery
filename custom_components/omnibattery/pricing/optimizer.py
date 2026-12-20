@@ -277,12 +277,14 @@ def optimize_charge(
         # Never at a battery price <= 0: paid exports are Smart Pre-Discharge's
         # (its own switch and reserve SOC, design §3), not High-Price Sale's.
         if (not in_risk and not pending and request.sell_allowed and request.sell_power_kw > 0
+                and not any(q.discharge_restricted for q in quarters)
                 and slot.start in sell_prices and sell_prices[slot.start] > 0):
             options += [(SELL, request.sell_power_kw), (SELL, request.sell_power_kw / 2)]
         # Make room: the very last, so on a tie nothing is discharged.
         room = (
             [(ROOM, request.room_power_kw), (ROOM, request.room_power_kw / 2)]
             if slot.start in room_levels and not pending
+            and not any(q.discharge_restricted for q in quarters)
             else []
         )
         if not quarters[0].grid_charge_allowed:
@@ -631,6 +633,8 @@ def optimize_charge(
     # notification (output only): when the charge and the hold really run
     # inside their slot, and what the grid sells with the battery empty.
     quarter_actions: list = []
+    # Read-only explanations for the published plan; no additional solver pass.
+    slot_decisions: list[dict] = []
     pending = pending0
     full_at = None  # when the plan touches the top of a pending weekly charge
     charging = bool(request.charging_now)  # a slot charging at now goes on: no start
@@ -641,6 +645,7 @@ def optimize_charge(
         layer = pending and k <= last_k
         weekly = layer or k <= unreachable_k  # the weekly charge's menu and model
         chosen = None
+        normal_value = None
         run_quarters = quarters if weekly else done_quarters[k]
         for option, (e1, c, decide, stored, open_, path, peaks, on, adds) in run_menu(
                 slot, run_quarters, [e], ends, weekly):
@@ -667,6 +672,8 @@ def optimize_charge(
                                - HOLD_START_EUR * (start and paid)
                                + HOLD_START_EUR * hold_start
                                + np.interp(e1[0], levels, nxt)), False
+            if option is None:
+                normal_value = v
             row = (v, option, float(e1[0]), float(c[0]), float(stored[0]),
                    bool(open_[0]), [float(x[0]) for x in path], hit,
                    [float(x[0]) for x in peaks], bool(on[0]), start, held, hold_start,
@@ -726,6 +733,37 @@ def optimize_charge(
         eff = layer_model[weekly].eff
         charged = option not in (None, HOLD, EXPORT) and not selling and stored > _TOL
         holds_here = _holds(option) and not selling and not layer
+        # A combined charge/hold means hold AFTER the charge has reached its
+        # target; it is not two conflicting commands at the same instant.
+        action = (
+            option[0] if selling else
+            "export_solar" if option == EXPORT else
+            "charge_then_hold" if charged and _holds(option) else
+            "charge" if charged else
+            "hold" if _holds(option) else
+            "normal"
+        )
+        slot_decisions.append({
+            "start": max(slot.start, request.now).isoformat(),
+            "end": ends[-1].isoformat(),
+            "action": action,
+            "import_price": float(slot.price),
+            "export_price": float(run_quarters[0].export_price),
+            "house_kwh": round(sum(q.house_kwh for q in run_quarters), 6),
+            "solar_kwh": round(sum(q.solar_kwh for q in run_quarters), 6),
+            "discharge_restricted": any(q.discharge_restricted for q in run_quarters),
+            "grid_charge_capacity_stored_kwh": round(sum(layer_model[weekly].charge_rate(q) for q in run_quarters
+                                                         if q.grid_charge_allowed), 6),
+            "usable_start_kwh": round(e, 6),
+            "usable_end_kwh": round(e_end, 6),
+            "stored_charge_kwh": round(stored, 6),
+            "net_grid_cost_eur": round(c, 6),
+            # Includes opportunity value after this slot, switching costs and
+            # margins; NOT an isolated saving or a billed amount.
+            "normal_alternative_extra_objective_eur": (
+                None if normal_value is None else round(float(normal_value - _v), 6)
+            ),
+        })
         s0 = e
         for q, end, top_q, x, add in zip(run_quarters, ends, top, path, adds):
             net = max(0.0, q.house_kwh - q.solar_kwh)
@@ -809,6 +847,7 @@ def optimize_charge(
     plan.optimizer_cost = total
     plan.plan_saving = plain - total
     plan.quarter_actions = tuple(quarter_actions)
+    plan.optimizer_slot_decisions = tuple(slot_decisions)
     plan.charge_starts = starts
     plan.hold_starts = hold_starts
     plan.weekly_holds = tuple(weekly_holds)
@@ -1099,16 +1138,23 @@ def _slot_groups(request: ChronologicalEvaluationRequest):
             and s.start < request.horizon_end
             and (request.max_price_threshold is None or s.price <= request.max_price_threshold)
         )
+        house, sun = i.grid_load_kwh, i.solar_kwh
+        discharge_kwh = BIG if discharge is None else max(0.0, float(discharge)) * h
+        restricted = i.optimizer_flow is not None
+        if restricted:
+            house, sun, permitted = i.optimizer_flow
+            discharge_kwh = min(discharge_kwh, permitted)
         q = Quarter(
-            house_kwh=i.grid_load_kwh,
-            solar_kwh=i.solar_kwh,
+            house_kwh=house,
+            solar_kwh=sun,
             import_price=s.price,
             export_price=float(exports.get(s.start, 0.0) or 0.0),
             grid_charge_allowed=allowed,
             charge_kwh=power * h,
-            discharge_kwh=BIG if discharge is None else max(0.0, float(discharge)) * h,
+            discharge_kwh=discharge_kwh,
             ceiling_kwh=BIG if ceiling is None or not math.isfinite(float(ceiling)) else max(0.0, float(ceiling)) * h,
             hours=h,
+            discharge_restricted=restricted,
         )
         if groups and groups[-1][0] is s:
             groups[-1][1].append(q)

@@ -4051,6 +4051,7 @@ class PricingManager:
         controller = self._controller
         controller._dp_plan_holds = None
         controller._dp_price_plan_diagnostics = None
+        controller._dp_optimizer_slot_decisions = None
         controller._dp_plan_saving = None
         controller._dp_plan_quarters = None
         controller._dp_plan_weekly_holds = None
@@ -4080,6 +4081,10 @@ class PricingManager:
         does not exist when nothing is charged. None: the previous allocator
         planned, and nothing is held (D2)."""
         self._controller._dp_price_plan_diagnostics = getattr(plan, "planning_price_diagnostics", None)
+        self._controller._dp_optimizer_slot_decisions = (
+            tuple(getattr(plan, "optimizer_slot_decisions", ()))
+            if decision_data.get("planner") == "optimizer" else None
+        )
         self._controller._dp_plan_holds = (
             frozenset(getattr(plan, "holds", None) or ())
             if decision_data.get("planner") == "optimizer"
@@ -5151,6 +5156,14 @@ class PricingManager:
                         "round_trip_efficiency_source": plan_efficiency_source,
                         "solar_timeline_source": solar_source,
                         "solar_effective_kwh": round(timeline.timeline_effective_kwh, 6),
+                        "usable_initial_kwh": round(usable, 6),
+                        "usable_capacity_kwh": round(usable + headroom, 6),
+                        "fleet_capacity_kwh": round(capacity_sum, 6),
+                        "forecast_house_kwh": round(sum(consumption), 6),
+                        "grid_ceiling_kw": self._contracted_charge_ceiling() / 1000.0,
+                        "charge_power_kw": power_kw,
+                        "estimated_net_cost_less_terminal_energy_eur": getattr(plan, "optimizer_cost", None),
+                        "plan_saving_vs_uncontrolled_eur": getattr(plan, "plan_saving", None),
                     }
             if size_from_deadlines and not diagnostic_only:
                 # The scalar balance nets later solar against tonight's gap and
@@ -6979,6 +6992,27 @@ class PricingManager:
                 break
         return ref + delta / capacity * 100.0
 
+    def _is_optimizer_periodic_reeval(self, now: datetime) -> bool:
+        """Refresh a published optimizer plan at most hourly, even on-track.
+
+        SOC can follow the old projection while prices, consumption and
+        available charge headroom have changed underneath it. Never interrupt
+        a live grid charge for this housekeeping trigger. An invalid or
+        failed plan is handled by the existing retry/input triggers.
+        """
+        controller = self._controller
+        if getattr(controller, "_current_price_slot_active", False):
+            return False
+        plan = getattr(controller, "_dp_price_plan_diagnostics", None)
+        if not isinstance(plan, dict):
+            return False
+        try:
+            evaluated = _in_frame_of(datetime.fromisoformat(plan["evaluated_at"]), now)
+            end = _in_frame_of(datetime.fromisoformat(plan["horizon_end"]), now)
+        except (KeyError, TypeError, ValueError):
+            return False
+        return evaluated + timedelta(hours=1) <= now < end
+
     def _is_weekly_overdue(self, now: datetime) -> bool:
         """The published plan touched 100 % ``WEEKLY_OVERDUE_GRACE`` ago and
         the weekly charge is still pending; consumes the plan's time."""
@@ -8566,6 +8600,15 @@ class PricingManager:
         elif self._is_price_publication_reeval(now):
             self._controller._dp_price_publication_reeval_date = now.date()
             _LOGGER.info("Dynamic pricing: tomorrow's prices published — re-evaluating")
+            await self._evaluate_dynamic_pricing(
+                horizon=DynamicPricingEvaluationHorizon.REMAINING,
+            )
+
+        # Phase 2.95: a healthy but ageing optimizer plan is refreshed even
+        # when none of the material-change triggers fired. The helper uses
+        # the publication time, so successful evaluations reset its timer.
+        elif self._is_optimizer_periodic_reeval(now):
+            _LOGGER.info("Dynamic pricing: periodic optimizer refresh")
             await self._evaluate_dynamic_pricing(
                 horizon=DynamicPricingEvaluationHorizon.REMAINING,
             )

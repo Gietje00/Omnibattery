@@ -1427,3 +1427,27 @@ def test_the_paid_hold_start_check_takes_an_aware_now(monkeypatch):
     )
     assert projection.plan is not None
     assert manager._planner_fallback_logged is False
+
+
+def test_periodic_optimizer_refresh_waits_one_hour_and_never_interrupts_charge():
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+    from custom_components.omnibattery.pricing.engine import PricingManager
+
+    start = datetime(2026, 12, 20, 18, 30)
+    controller = SimpleNamespace(
+        _dp_price_plan_diagnostics={"evaluated_at": start.isoformat(),
+                                    "horizon_end": (start + timedelta(hours=30)).isoformat()},
+        _current_price_slot_active=False,
+    )
+    manager = SimpleNamespace(_controller=controller)
+    due = lambda now: PricingManager._is_optimizer_periodic_reeval(manager, now)
+    assert not due(start + timedelta(minutes=59))
+    assert due(start + timedelta(hours=1))
+    assert due((start + timedelta(hours=1)).replace(tzinfo=timezone.utc))
+    controller._current_price_slot_active = True
+    assert not due(start + timedelta(hours=2))
+    controller._current_price_slot_active = False
+    assert not due(start + timedelta(hours=30))
+    controller._dp_price_plan_diagnostics = None
+    assert not due(start + timedelta(hours=2))

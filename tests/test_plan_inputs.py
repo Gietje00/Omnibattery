@@ -380,3 +380,24 @@ def test_energy_over_is_zero_without_overlap():
     boundaries = _boundaries(T0, 2)
     assert energy_over(boundaries, [1.0, 1.0], T0 + timedelta(hours=1), T0 + timedelta(hours=2)) == 0.0
     assert energy_over(boundaries, [1.0, 1.0], T0 - timedelta(hours=2), T0) == 0.0
+
+
+def test_price_mask_preserves_physical_house_and_solar_for_optimizer():
+    from custom_components.omnibattery.pricing.chronological import cap_battery_drain
+
+    bounds = _boundaries(T0, 2)
+    slots = [PriceSlot(T0, bounds[0][1], 0.3129),
+             PriceSlot(bounds[1][0], bounds[1][1], 0.32)]
+    intervals = battery_idle_intervals(
+        bounds, [1.5, 0.1], [0.1, 0.3],
+        held_until=None, limit_kw=4.0, fleet_blocks=[],
+        block_matches=lambda _interval, _block: False,
+        blocked_price_slots=slots, tz=UTC,
+    )
+    assert intervals[0].consumption_kwh == pytest.approx(0.4)
+    assert intervals[0].optimizer_flow == pytest.approx((1.5, 0.1, 0.4))
+    assert intervals[1].optimizer_flow == pytest.approx((0.1, 0.3, 0.0))
+    assert intervals[1].solar_kwh == pytest.approx(0.2)
+    capped = cap_battery_drain(intervals, 1.0)
+    assert capped[0].consumption_kwh == pytest.approx(0.25)
+    assert capped[0].optimizer_flow == intervals[0].optimizer_flow

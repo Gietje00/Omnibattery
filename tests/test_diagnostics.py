@@ -263,3 +263,23 @@ def test_dynamic_pricing_info_claim_is_none_without_a_decision():
     info = diagnostics._dynamic_pricing_info(controller)
 
     assert info["excluded_demand_claim_kwh"] is None
+
+
+def test_dynamic_pricing_info_explains_optimizer_even_without_charge_calendar():
+    import json
+    from datetime import datetime
+
+    plan = {"evaluated_at": "2026-12-20T19:00:00", "round_trip_efficiency": 0.90}
+    controller = SimpleNamespace(
+        _dynamic_pricing_schedule=None,
+        _dp_price_plan_diagnostics=plan,
+        _dp_optimizer_slot_decisions=({"start": datetime(2026, 12, 20, 20),
+                                      "action": "hold"},),
+        _pricing_mgr=SimpleNamespace(evaluation_status=SimpleNamespace(
+            attributes=lambda: {"evaluation_status": "no_grid_charge"})),
+    )
+    info = diagnostics._dynamic_pricing_info(controller)
+    assert info["optimizer_plan"]["slot_decisions"][0]["action"] == "hold"
+    assert info["evaluation"]["evaluation_status"] == "no_grid_charge"
+    assert "slot_decisions" not in plan
+    json.dumps(info)
