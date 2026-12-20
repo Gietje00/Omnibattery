@@ -2086,6 +2086,9 @@
       "consumption_profile_capture": {
         "name": "Captura del perfil de consum actual"
       },
+      "optimizer_comparison": {
+        "name": "Comparació de l’optimitzador"
+      },
       "daily_operation_timeline": {
         "name": "Línia temporal d'operació diària"
       },
@@ -3136,6 +3139,14 @@
         "name": "Bateria principal",
         "state": {
           "automatic": "Automàtica (la més carregada primer)"
+        }
+      },
+      "optimizer_mode": {
+        "name": "Mode de l’optimitzador",
+        "state": {
+          "legacy": "Anterior (2.0.4)",
+          "shadow": "Ombra · control anterior",
+          "improved": "Millorat (2.0.5)"
         }
       },
       "high_price_sale": {

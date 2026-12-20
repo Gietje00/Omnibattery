@@ -44,6 +44,7 @@ class Quarter:
     ceiling_kwh: float = BIG  # grid import ceiling x hours
     export_limit_kwh: float | None = None
     hours: float = 0.25  # the interval's length (the bands are powers)
+    discharge_restricted: bool = False  # an external idle mask limits this quarter
 
 
 @dataclass(frozen=True)

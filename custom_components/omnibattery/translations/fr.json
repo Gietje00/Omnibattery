@@ -2086,6 +2086,9 @@
       "consumption_profile_capture": {
         "name": "Capture actuelle du profil de consommation"
       },
+      "optimizer_comparison": {
+        "name": "Comparaison de l’optimiseur"
+      },
       "daily_operation_timeline": {
         "name": "Chronologie quotidienne de fonctionnement"
       },
@@ -3136,6 +3139,14 @@
         "name": "Batterie principale",
         "state": {
           "automatic": "Automatique (la plus chargée d'abord)"
+        }
+      },
+      "optimizer_mode": {
+        "name": "Mode de l’optimiseur",
+        "state": {
+          "legacy": "Ancien (2.0.4)",
+          "shadow": "Simulation · ancien contrôle",
+          "improved": "Amélioré (2.0.5)"
         }
       },
       "high_price_sale": {

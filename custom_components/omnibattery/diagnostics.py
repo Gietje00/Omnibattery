@@ -514,6 +514,27 @@ def _dynamic_pricing_info(controller) -> dict[str, Any]:
             )
         ),
     }
+    # The previously downloaded diagnostics contained the selected charge
+    # calendar but not the optimizer inputs, held quarters or cost trade-offs.
+    # Include the last published plan (also when it needs no grid charge).
+    plan = getattr(controller, "_dp_price_plan_diagnostics", None)
+    if isinstance(plan, dict):
+        info["optimizer_plan"] = _json_safe(plan)
+        decisions = getattr(controller, "_dp_optimizer_slot_decisions", None)
+        if isinstance(decisions, (list, tuple)):
+            info["optimizer_plan"]["slot_decisions"] = _json_safe(decisions)
+    manager = getattr(controller, "_pricing_mgr", None)
+    comparison_history = getattr(manager, "comparison_history", None)
+    latest_comparison = getattr(comparison_history, "latest", None)
+    if isinstance(latest_comparison, dict):
+        info["optimizer_comparison"] = _json_safe(latest_comparison)
+        info["optimizer_comparison_history"] = _json_safe(comparison_history.history)
+    status = getattr(manager, "evaluation_status", None)
+    attributes = getattr(status, "attributes", None)
+    if callable(attributes):
+        snapshot = attributes()
+        if isinstance(snapshot, dict):
+            info["evaluation"] = _json_safe(snapshot)
     if schedule is None:
         info["schedule_type"] = None
         info["selected_slots"] = []

@@ -7,7 +7,7 @@ charge efficiency when its usable capacity is calculated.
 from __future__ import annotations
 
 from bisect import bisect_right, insort
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 import math
 from typing import Iterable, Mapping, Sequence
@@ -31,6 +31,11 @@ class EnergyInterval:
     # battery can deliver (``cap_battery_drain``). ``consumption_kwh`` is the
     # battery drain; the grid import ceiling must still see the whole load.
     house_load_kwh: float | None = None
+    # Physical house / solar / maximum discharge (AC kWh) when an idle mask
+    # transforms the legacy drain interval. The legacy allocator still sees
+    # the masked values. The economic optimizer must see the real grid load,
+    # including during a charge, without being allowed to undo the mask.
+    optimizer_flow: tuple[float, float, float] | None = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         if self.end <= self.start:
@@ -43,6 +48,11 @@ class EnergyInterval:
             value = float(self.house_load_kwh)
             if not math.isfinite(value) or value < 0:
                 raise ValueError("house_load_kwh must be finite and non-negative")
+        if self.optimizer_flow is not None and (
+            len(self.optimizer_flow) != 3
+            or any(not math.isfinite(float(v)) or v < 0 for v in self.optimizer_flow)
+        ):
+            raise ValueError("optimizer_flow must contain three finite non-negative energies")
 
     @property
     def grid_load_kwh(self) -> float:
@@ -84,9 +94,7 @@ def cap_battery_drain(
     for item in items:
         limit = item.solar_kwh + rate * _duration_hours(item.start, item.end)
         if item.consumption_kwh > limit:
-            item = EnergyInterval(
-                item.start, item.end, limit, item.solar_kwh, item.grid_load_kwh
-            )
+            item = replace(item, consumption_kwh=limit, house_load_kwh=item.grid_load_kwh)
         capped.append(item)
     return capped
 
@@ -219,6 +227,8 @@ class ChronologicalEvaluationRequest:
     fleet_soc_pct: float | None = None
     soc_resolution_pct: float = 1.0
     discharge_kw: float | None = None
+    # Runtime selects legacy/shadow/improved. Pure-call tests default to improved.
+    optimizer_mode: str = "improved"
     # Export price per slot start; a slot missing from it exports at 0.
     export_prices: Mapping[datetime, float] | None = None
     # D3: with negative-price charging off, a negative price counts as 0 for

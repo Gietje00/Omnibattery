@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.0.5] - 2026-12-20
+
+### Added
+
+- Optional legacy, shadow and improved optimizer modes; existing installations remain on legacy until explicitly changed. Shadow calculates the candidate without issuing battery commands.
+- Optimizer comparison panel with shared physical-model forecast costs, slot-level decisions and SOC, bounded comparison history, and explicit fallback diagnostics. Forecast costs account for terminal stored energy; unsupported advanced controls are labelled rather than assigned misleading cost estimates.
+- Automatic fallback from a failed or invalid improved optimizer to the legacy optimizer, then to the existing allocator. Mode changes are blocked during active grid charging or calculation.
+
+### Fixed
+
+- The improved rolling optimizer keeps physical household demand in grid headroom calculations even when economic masks suppress discharge; masked slots cannot become artificial export opportunities.
+- Shadow and improved modes refresh hourly while respecting active charging and existing re-evaluation guards.
+- Existing configuration, entity identifiers, energy history and P1 protections remain intact.
+
 ## [2.0.4] - 2026-12-17
 
 ### Fixed

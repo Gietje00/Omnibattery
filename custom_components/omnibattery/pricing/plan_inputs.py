@@ -7,7 +7,7 @@ each function turns plain values into one input of
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Sequence
 
@@ -252,6 +252,10 @@ def battery_idle_intervals(
     # excess above its limit; the grid carries the rest of the load.
     # Projecting a full overnight drain instead booked a phantom
     # guaranteed-floor charge for a battery that never moved.
+    masked = {
+        start for start, _end in boundaries
+        if held_until is not None and start < held_until
+    }
     intervals = [
         EnergyInterval(
             start,
@@ -268,6 +272,7 @@ def battery_idle_intervals(
         for index, (start, end) in enumerate(boundaries)
     ]
     def blocked(item: EnergyInterval) -> EnergyInterval:
+        masked.add(item.start)
         # A no-discharge window idles the battery except for the load above
         # the grid import cap, which the cap still makes it cover (#506).
         hours = (item.end - item.start).total_seconds() / 3600.0
@@ -308,7 +313,17 @@ def battery_idle_intervals(
             else item
             for item in intervals
         ]
-    return intervals
+    # Do not let the optimizer mistake the legacy "battery drain only"
+    # interval for the actual household load. In a cheap blocked quarter the
+    # grid still powers the house and that power reduces charging headroom.
+    # Preserve the physical solar as well, or solar can be accounted for twice.
+    return [
+        replace(item, optimizer_flow=(
+            float(consumption[index]), float(solar[index]),
+            max(0.0, item.consumption_kwh - item.solar_kwh),
+        )) if item.start in masked else item
+        for index, item in enumerate(intervals)
+    ]
 
 
 def time_slot_window_hold(

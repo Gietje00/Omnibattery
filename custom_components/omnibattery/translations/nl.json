@@ -2086,6 +2086,9 @@
       "consumption_profile_capture": {
         "name": "Huidige verbruiksprofielregistratie"
       },
+      "optimizer_comparison": {
+        "name": "Optimizervergelijking"
+      },
       "daily_operation_timeline": {
         "name": "Dagelijkse bedrijfstijdlijn"
       },
@@ -3136,6 +3139,14 @@
         "name": "Primaire batterij",
         "state": {
           "automatic": "Automatisch (volste eerst)"
+        }
+      },
+      "optimizer_mode": {
+        "name": "Optimizerstand",
+        "state": {
+          "legacy": "Oud (2.0.4)",
+          "shadow": "Schaduw · oude optimizer stuurt",
+          "improved": "Verbeterd (2.0.5)"
         }
       },
       "high_price_sale": {
