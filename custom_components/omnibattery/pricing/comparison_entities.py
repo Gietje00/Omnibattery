@@ -1,6 +1,8 @@
 """HA configuration selector and diagnostic-only comparison sensor."""
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 from homeassistant.components.select import SelectEntity
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.const import EntityCategory
@@ -8,6 +10,7 @@ from homeassistant.exceptions import HomeAssistantError
 
 from ..const import DOMAIN
 from ..infra.entity_naming import SYSTEM_UNIQUE_ID_PREFIX, system_entity_id
+from .comparison_history import ComparisonHistory
 from .optimizer_comparison import (
     CONF_OPTIMIZER_MODE, MODE_SHADOW, MODES, configured_optimizer_mode,
 )
@@ -105,12 +108,17 @@ class OptimizerComparisonSensor(SensorEntity):
         manager = self._manager
         history = getattr(manager, "comparison_history", None)
         plan = getattr(self.controller, "_dp_price_plan_diagnostics", None) or {}
+        # An allocator fallback has no optimizer-specific price diagnostics.
+        # Read the actual published planner marker instead of calling it waiting.
+        decision = getattr(self.controller, "_last_decision_data", None)
+        planner = decision.get("planner", "") if isinstance(decision, dict) else ""
+        allocator = isinstance(planner, str) and planner.startswith("allocator:")
         return {
             "selected_mode": configured_optimizer_mode(self.controller),
-            "active_optimizer": plan.get("optimizer_variant"),
-            "fallback_reason": plan.get("optimizer_fallback_reason"),
+            "active_optimizer": "allocator" if allocator else plan.get("optimizer_variant"),
+            "fallback_reason": planner.partition(":")[2].strip() if allocator else plan.get("optimizer_fallback_reason"),
             "comparison": getattr(history, "latest", None),
-            "history": list(getattr(history, "history", []) or []),
+            "history": ComparisonHistory._prune(getattr(history, "history", []), datetime.now(timezone.utc)),
             "currency": getattr(getattr(getattr(self, "hass", None), "config", None), "currency", "EUR"),
         }
 

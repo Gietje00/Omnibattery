@@ -2781,9 +2781,9 @@ class MarstekVenusPanel extends HTMLElement {
     });
     controls.append(selector, apply);
     setup.append(controls, feedback);
-    const active = attrs.active_optimizer ? (modeNames[attrs.active_optimizer] || attrs.active_optimizer) : tr("Waiting for plan", "Wacht op planning");
+    const active = attrs.active_optimizer ? (modeNames[attrs.active_optimizer] || (attrs.active_optimizer === "allocator" ? tr("Fallback allocator", "Terugvalplanner") : attrs.active_optimizer)) : tr("Waiting for plan", "Wacht op planning");
     setup.appendChild(el("p", tr("Active optimizer: ", "Actieve optimizer: ") + active +
-      (attrs.fallback_reason ? tr(" · fallback active", " · terugval actief") : "")));
+      (attrs.fallback_reason ? tr(" · fallback active: ", " · terugval actief: ") + attrs.fallback_reason : "")));
     root.appendChild(setup);
     if (!snapshot) {
       const empty = el("section", null, "oc-card");

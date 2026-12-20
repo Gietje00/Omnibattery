@@ -148,3 +148,34 @@ async def test_selector_does_not_change_mode_during_grid_charge():
     selector = SimpleNamespace(controller=controller,current_option="shadow")
     with pytest.raises(HomeAssistantError):
         await OptimizerModeSelect.async_select_option(selector,"improved")
+
+
+async def test_selector_changes_only_config_and_invalidates_plan():
+    from unittest.mock import Mock
+    entry = SimpleNamespace(data={"optimizer_mode": "shadow", "unrelated_setting": 42})
+    def update_entry(target, *, data):
+        target.data = data
+    config_entries = SimpleNamespace(async_update_entry=Mock(side_effect=update_entry))
+    controller = SimpleNamespace(config_entry=entry, _pricing_mgr=SimpleNamespace(_dp_eval_lock=None),
+        _current_price_slot_active=False, invalidate_predictive_plan=Mock())
+    selector = SimpleNamespace(controller=controller, entry=entry, current_option="shadow",
+        hass=SimpleNamespace(config_entries=config_entries), async_write_ha_state=Mock())
+    await OptimizerModeSelect.async_select_option(selector, "improved")
+    assert entry.data == {"optimizer_mode": "improved", "unrelated_setting": 42}
+    assert configured_optimizer_mode(controller) == "improved"
+    controller.invalidate_predictive_plan.assert_called_once()
+    selector.async_write_ha_state.assert_called_once()
+
+
+def test_allocator_fallback_visible_in_sensor_without_optimizer_diagnostics():
+    from custom_components.omnibattery.pricing.comparison_entities import OptimizerComparisonSensor
+    history = ComparisonHistory()
+    now = datetime.now(timezone.utc)
+    history.history = [{"recorded_at": (now - timedelta(days=4)).isoformat()}]
+    controller = SimpleNamespace(config_entry=SimpleNamespace(data={"optimizer_mode": "improved"}),
+        _pricing_mgr=SimpleNamespace(comparison_history=history), _last_decision_data={"planner": "allocator: optimizer_error"},
+        _dp_price_plan_diagnostics=None)
+    attrs = OptimizerComparisonSensor(controller).extra_state_attributes
+    assert attrs["active_optimizer"] == "allocator"
+    assert attrs["fallback_reason"] == "optimizer_error"
+    assert attrs["history"] == []
