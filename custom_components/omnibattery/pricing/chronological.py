@@ -227,6 +227,8 @@ class ChronologicalEvaluationRequest:
     fleet_soc_pct: float | None = None
     soc_resolution_pct: float = 1.0
     discharge_kw: float | None = None
+    # Runtime selects legacy/shadow/improved. Pure-call tests default to improved.
+    optimizer_mode: str = "improved"
     # Export price per slot start; a slot missing from it exports at 0.
     export_prices: Mapping[datetime, float] | None = None
     # D3: with negative-price charging off, a negative price counts as 0 for

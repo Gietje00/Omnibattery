@@ -524,6 +524,11 @@ def _dynamic_pricing_info(controller) -> dict[str, Any]:
         if isinstance(decisions, (list, tuple)):
             info["optimizer_plan"]["slot_decisions"] = _json_safe(decisions)
     manager = getattr(controller, "_pricing_mgr", None)
+    comparison_history = getattr(manager, "comparison_history", None)
+    latest_comparison = getattr(comparison_history, "latest", None)
+    if isinstance(latest_comparison, dict):
+        info["optimizer_comparison"] = _json_safe(latest_comparison)
+        info["optimizer_comparison_history"] = _json_safe(comparison_history.history)
     status = getattr(manager, "evaluation_status", None)
     attributes = getattr(status, "attributes", None)
     if callable(attributes):

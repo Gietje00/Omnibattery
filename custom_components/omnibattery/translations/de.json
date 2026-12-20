@@ -2086,6 +2086,9 @@
       "consumption_profile_capture": {
         "name": "Aktuelle Verbrauchsprofilerfassung"
       },
+      "optimizer_comparison": {
+        "name": "Optimierervergleich"
+      },
       "daily_operation_timeline": {
         "name": "Tägliche Betriebslinie"
       },
@@ -3136,6 +3139,14 @@
         "name": "Primärbatterie",
         "state": {
           "automatic": "Automatisch (vollste zuerst)"
+        }
+      },
+      "optimizer_mode": {
+        "name": "Optimierermodus",
+        "state": {
+          "legacy": "Bisherig (2.0.4)",
+          "shadow": "Schatten · bisherige Steuerung",
+          "improved": "Verbessert (2.0.5)"
         }
       },
       "high_price_sale": {

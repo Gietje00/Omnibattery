@@ -60,7 +60,7 @@ const I18N = {
     live: "Live",
     evCharger: "EV charger",
     flowToggle: "Switch diagram",
-    tabResumen: "Overview", tabBaterias: "Batteries", tabControl: "Control",
+    tabResumen: "Overview", tabBaterias: "Batteries", tabControl: "Control", tabOptimizer: "Optimizer comparison",
     moreInfo: "Show history",
     zoomReset: "All",
     infoModel: "Model", infoSoftware: "Software", infoSerial: "Serial", infoInverter: "Inverter", infoPowerModule: "Power module",
@@ -153,7 +153,7 @@ const I18N = {
     live: "En vivo",
     evCharger: "Cargador VE",
     flowToggle: "Cambiar diagrama",
-    tabResumen: "Resumen", tabBaterias: "Baterías", tabControl: "Control",
+    tabResumen: "Resumen", tabBaterias: "Baterías", tabControl: "Control", tabOptimizer: "Comparación",
     moreInfo: "Ver histórico",
     zoomReset: "Todo",
     infoModel: "Modelo", infoSoftware: "Software", infoSerial: "N.º serie", infoInverter: "Inversor", infoPowerModule: "Módulo de potencia",
@@ -249,7 +249,7 @@ const I18N = {
     live: "En directe",
     evCharger: "Carregador VE",
     flowToggle: "Canviar diagrama",
-    tabResumen: "Resum", tabBaterias: "Bateries", tabControl: "Control",
+    tabResumen: "Resum", tabBaterias: "Bateries", tabControl: "Control", tabOptimizer: "Comparació",
     moreInfo: "Veure històric",
     zoomReset: "Tot",
     infoModel: "Model", infoSoftware: "Programari", infoSerial: "Núm. sèrie", infoInverter: "Inversor", infoPowerModule: "Mòdul de potència",
@@ -340,7 +340,7 @@ const I18N = {
     live: "Live",
     evCharger: "E-Auto-Lader",
     flowToggle: "Diagramm wechseln",
-    tabResumen: "Übersicht", tabBaterias: "Batterien", tabControl: "Steuerung",
+    tabResumen: "Übersicht", tabBaterias: "Batterien", tabControl: "Steuerung", tabOptimizer: "Optimierervergleich",
     moreInfo: "Verlauf anzeigen",
     zoomReset: "Alles",
     infoModel: "Modell", infoSoftware: "Software", infoSerial: "Seriennr.", infoInverter: "Wechselrichter", infoPowerModule: "Leistungsmodul",
@@ -431,7 +431,7 @@ const I18N = {
     live: "En direct",
     evCharger: "Chargeur VE",
     flowToggle: "Changer de diagramme",
-    tabResumen: "Résumé", tabBaterias: "Batteries", tabControl: "Contrôle",
+    tabResumen: "Résumé", tabBaterias: "Batteries", tabControl: "Contrôle", tabOptimizer: "Comparaison",
     moreInfo: "Voir l'historique",
     zoomReset: "Tout",
     infoModel: "Modèle", infoSoftware: "Logiciel", infoSerial: "N° série", infoInverter: "Onduleur", infoPowerModule: "Module de puissance",
@@ -522,7 +522,7 @@ const I18N = {
     live: "Live",
     evCharger: "EV-lader",
     flowToggle: "Diagram wisselen",
-    tabResumen: "Overzicht", tabBaterias: "Batterijen", tabControl: "Bediening",
+    tabResumen: "Overzicht", tabBaterias: "Batterijen", tabControl: "Bediening", tabOptimizer: "Vergelijking",
     moreInfo: "Geschiedenis tonen",
     zoomReset: "Alles",
     infoModel: "Model", infoSoftware: "Software", infoSerial: "Serienr.", infoInverter: "Omvormer", infoPowerModule: "Vermogensmodule",
@@ -2623,6 +2623,7 @@ class MarstekVenusPanel extends HTMLElement {
     if (this._view === "resumen") this._patch(this._model());
     else if (this._view === "baterias") this._patchBatteries(this._batteryModel());
     else if (this._view === "control") this._patchControl();
+    else if (this._view === "optimizer") this._patchOptimizerComparison();
   }
 
   _renderShell() {
@@ -2664,6 +2665,7 @@ class MarstekVenusPanel extends HTMLElement {
       ["resumen", "mdi:view-dashboard-outline", this._t("tabResumen")],
       ["baterias", "mdi:battery-high", this._t("tabBaterias")],
       ["control", "mdi:tune-variant", this._t("tabControl")],
+      ["optimizer", "mdi:compare", this._t("tabOptimizer")],
     ];
     this._tabEls = {};
     for (const [id, icon, label] of TABS) {
@@ -2697,9 +2699,202 @@ class MarstekVenusPanel extends HTMLElement {
     } else if (view === "control") {
       this._main.appendChild(this._renderControl());
       this._patchControl();
+    } else if (view === "optimizer") {
+      this._comparisonSig = null;
+      this._patchOptimizerComparison();
     } else {
       this._main.appendChild(this._placeholder(view));
     }
+  }
+
+  _patchOptimizerComparison() {
+    // All values are read from the diagnostic entity; only the mode selector
+    // calls a service. No dashboard interaction can issue a battery command.
+    const hass = this._hass;
+    if (!hass || !this._main) return;
+    const sensorId = this._sysEntityId("optimizer_comparison");
+    const modeId = this._sysEntityId("optimizer_mode");
+    const object = sensorId && hass.states[sensorId];
+    const modeObject = modeId && hass.states[modeId];
+    const attrs = object?.attributes || {};
+    const snapshot = attrs.comparison;
+    const signature = JSON.stringify([object?.state, attrs.selected_mode, attrs.active_optimizer,
+      attrs.fallback_reason, snapshot?.recorded_at, (attrs.history || []).length, modeObject?.state]);
+    if (signature === this._comparisonSig) return;
+    this._comparisonSig = signature;
+    const nl = this._lang().toLowerCase().startsWith("nl");
+    const tr = (en, dutch) => nl ? dutch : en;
+    const el = (tag, text, cls) => {
+      const node = document.createElement(tag);
+      if (text != null) node.textContent = text;
+      if (cls) node.className = cls;
+      return node;
+    };
+    const modeNames = {
+      legacy: tr("Legacy (2.0.4)", "Oud (2.0.4)"),
+      shadow: tr("Shadow — legacy controls", "Schaduw — oude optimizer stuurt"),
+      improved: tr("Improved (2.0.5)", "Verbeterd (2.0.5)"),
+    };
+    const root = el("div", null, "optimizer-comparison");
+    const style = el("style", `
+      .optimizer-comparison{display:grid;gap:14px;max-width:1100px;margin:auto;padding:8px 0 24px;color:var(--primary-text-color)}
+      .optimizer-comparison .oc-card{background:var(--card-background-color,var(--ha-card-background,#fff));border:1px solid var(--divider-color,#aaa5);border-radius:16px;padding:17px;min-width:0}
+      .optimizer-comparison h2,.optimizer-comparison h3{margin:0 0 10px}
+      .optimizer-comparison p{margin:7px 0;color:var(--secondary-text-color);line-height:1.4}
+      .optimizer-comparison .oc-control{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+      .optimizer-comparison select,.optimizer-comparison button{font:inherit;color:var(--primary-text-color);background:var(--card-background-color);border:1px solid var(--divider-color);border-radius:8px;padding:8px}
+      .optimizer-comparison .oc-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px}
+      .optimizer-comparison .oc-metric{padding:10px;border:1px solid var(--divider-color);border-radius:10px}
+      .optimizer-comparison .oc-metric strong{display:block;font-size:1.35rem;margin-top:5px;font-variant-numeric:tabular-nums}
+      .optimizer-comparison .oc-scroll{overflow:auto;max-height:440px}
+      .optimizer-comparison table{border-collapse:collapse;width:100%;font-size:.87rem;white-space:nowrap}
+      .optimizer-comparison th,.optimizer-comparison td{padding:8px;text-align:left;border-bottom:1px solid var(--divider-color)}
+      .optimizer-comparison th{position:sticky;top:0;background:var(--card-background-color)}
+      .optimizer-comparison svg{width:100%;display:block;min-height:180px}
+      .optimizer-comparison .oc-legend{display:flex;gap:15px;flex-wrap:wrap;font-size:.88rem;margin:5px 0 12px}
+    `);
+    root.appendChild(style);
+    const setup = el("section", null, "oc-card");
+    setup.appendChild(el("h2", tr("Optimizer comparison", "Optimizervergelijking")));
+    setup.appendChild(el("p", tr("Shadow mode evaluates the new optimizer without giving it control of the battery.", "Schaduwmodus berekent het nieuwe plan zonder de accu aan te sturen.")));
+    const controls = el("div", null, "oc-control");
+    const selector = el("select");
+    selector.setAttribute("aria-label", tr("Optimizer mode", "Optimizerstand"));
+    for (const [value, name] of Object.entries(modeNames)) {
+      const option = el("option", name);
+      option.value = value;
+      selector.appendChild(option);
+    }
+    selector.value = modeObject?.state || attrs.selected_mode || "legacy";
+    const apply = el("button", tr("Apply", "Toepassen"));
+    const feedback = el("p");
+    apply.disabled = !modeId || !modeObject || ["unknown", "unavailable"].includes(modeObject.state);
+    selector.disabled = apply.disabled;
+    apply.addEventListener("click", async () => {
+      apply.disabled = true;
+      try {
+        await hass.callService("select", "select_option", { entity_id: modeId, option: selector.value });
+        feedback.textContent = tr("Mode requested. The next evaluation uses it.", "Stand aangevraagd. De volgende berekening gebruikt deze stand.");
+      } catch (_) {
+        feedback.textContent = tr("Could not change mode. Wait for the active grid charge or calculation to end.", "Wisselen lukt niet. Wacht tot de laadperiode of berekening is afgelopen.");
+      } finally { apply.disabled = false; }
+    });
+    controls.append(selector, apply);
+    setup.append(controls, feedback);
+    const active = attrs.active_optimizer ? (modeNames[attrs.active_optimizer] || attrs.active_optimizer) : tr("Waiting for plan", "Wacht op planning");
+    setup.appendChild(el("p", tr("Active optimizer: ", "Actieve optimizer: ") + active +
+      (attrs.fallback_reason ? tr(" · fallback active", " · terugval actief") : "")));
+    root.appendChild(setup);
+    if (!snapshot) {
+      const empty = el("section", null, "oc-card");
+      empty.appendChild(el("p", tr("Select shadow mode and wait for a new plan. No comparison exists yet.", "Kies schaduwmodus en wacht op een nieuwe planning. Er is nog geen vergelijking.")));
+      root.appendChild(empty);
+      this._main.replaceChildren(root);
+      return;
+    }
+
+    const metrics = el("section", null, "oc-card");
+    metrics.appendChild(el("h3", tr("Forecast costs", "Verwachte kosten")));
+    const timestamp = String(snapshot.evaluated_at || "").replace("T", " ").slice(0, 16);
+    metrics.appendChild(el("p", timestamp + " · " + (object?.state === "ready" || object?.state === "actions_only"
+      ? tr("Last evaluated plan", "Laatst berekend plan") : tr("Historical comparison", "Historische vergelijking"))));
+    const legacy = snapshot.legacy || {}, improved = snapshot.improved || {};
+    const l = legacy.replay, r = improved.replay;
+    const currency = attrs.currency || "EUR";
+    const money = n => typeof n === "number" && Number.isFinite(n)
+      ? n.toLocaleString(this._lang(), {style:"currency",currency,minimumFractionDigits:2,maximumFractionDigits:3}) : "—";
+    const cells = el("div", null, "oc-metrics");
+    const metric = (label, value) => {
+      const cell = el("div", null, "oc-metric");
+      cell.append(el("span", label), el("strong", value));
+      cells.appendChild(cell);
+    };
+    metric(tr("Legacy · net grid cost", "Oud · netto netkosten"), money(l?.net_grid_cost));
+    metric(tr("Improved · net grid cost", "Nieuw · netto netkosten"), money(r?.net_grid_cost));
+    metric(tr("Legacy · adjusted cost", "Oud · gecorrigeerde kosten"), money(l?.adjusted_cost));
+    metric(tr("Improved · adjusted cost", "Nieuw · gecorrigeerde kosten"), money(r?.adjusted_cost));
+    metric(tr("Forecast benefit (adjusted)", "Verwacht voordeel (gecorrigeerd)"), money(snapshot.estimated_adjusted_saving));
+    metrics.appendChild(cells);
+    metrics.appendChild(el("p", tr("Both plans replay the same house load, solar, tariffs and physical limits. Remaining battery energy is credited at the same value. Forecast, not measured savings.", "Beide plannen gebruiken hetzelfde verbruik, zon, tarieven en fysieke limieten. Resterende accu-energie wordt gelijk gewaardeerd. Dit is een prognose, geen gemeten besparing.")));
+    if (snapshot.reason) metrics.appendChild(el("p", tr("Comparable cost unavailable: ", "Vergelijkbare kosten niet beschikbaar: ") + snapshot.reason));
+    root.appendChild(metrics);
+
+    const graph = el("section", null, "oc-card");
+    graph.appendChild(el("h3", tr("Projected battery SOC", "Verwacht accupercentage")));
+    const one = l?.trajectory || legacy.planned_trajectory || [];
+    const two = r?.trajectory || improved.planned_trajectory || [];
+    const allTimes = [...one, ...two].map(x => Date.parse(x.time)).filter(Number.isFinite);
+    if (allTimes.length > 1) {
+      const first = Math.min(...allTimes), last = Math.max(...allTimes);
+      const ns = "http://www.w3.org/2000/svg";
+      const svg = document.createElementNS(ns, "svg");
+      svg.setAttribute("viewBox","0 0 600 220");
+      svg.setAttribute("role","img");
+      svg.setAttribute("aria-label", tr("Legacy and improved projected battery percentage", "Oud en nieuw verwacht accupercentage"));
+      const shape = (tag, attributes, label) => {
+        const node = document.createElementNS(ns,tag);
+        for (const [k,v] of Object.entries(attributes)) node.setAttribute(k,String(v));
+        if (label != null) node.textContent = label;
+        svg.appendChild(node);
+      };
+      for (const soc of [0,25,50,75,100]) {
+        const y = 190 - soc*1.65;
+        shape("line",{x1:42,y1:y,x2:585,y2:y,stroke:"currentColor","stroke-opacity":.13});
+        shape("text",{x:5,y:y+4,fill:"currentColor","font-size":10},soc+"%");
+      }
+      const colors = ["#d97706","#0d9488"];
+      [one,two].forEach((series,i) => {
+        const points = series.filter(x=>Number.isFinite(Date.parse(x.time)) && Number.isFinite(x.soc))
+          .map(x=>[42+543*(Date.parse(x.time)-first)/Math.max(1,last-first),190-1.65*Math.max(0,Math.min(100,x.soc))].join(",")).join(" ");
+        shape("polyline",{points,fill:"none",stroke:colors[i],"stroke-width":3,"stroke-linejoin":"round",
+          "stroke-dasharray":i===0?"6 3":"none"});
+      });
+      [first,last].forEach((t,i)=>shape("text",{x:i?585:42,y:210,"text-anchor":i?"end":"start",fill:"currentColor","font-size":11},
+        new Date(t).toLocaleString(this._lang(),{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})));
+      const legend = el("div",null,"oc-legend");
+      const a = el("span",tr("— Legacy","— Oud"));a.style.color=colors[0];
+      const b = el("span",tr("— Improved","— Nieuw"));b.style.color=colors[1];
+      legend.append(a,b);
+      graph.append(legend,svg);
+      if (!l || !r) graph.appendChild(el("p",tr("Native solver projections; no common physical replay for this plan.","Eigen solverprognoses; geen gemeenschappelijke fysieke simulatie voor dit plan.")));
+      root.appendChild(graph);
+    }
+    const detail = el("section",null,"oc-card");
+    detail.appendChild(el("h3",tr("Decisions per price slot","Besluiten per prijskwartier")));
+    const scroll=el("div",null,"oc-scroll"),table=el("table"),head=el("thead"),header=el("tr");
+    for (const name of [tr("Time","Tijd"),tr("Price/kWh","Prijs/kWh"),tr("Legacy","Oud"),tr("Improved","Nieuw"),tr("Stored old/new","Laden oud/nieuw"),tr("New: charge headroom","Nieuw: laadruimte"),tr("New: discharge restricted","Nieuw: ontladen beperkt"),tr("New: normal alternative extra objective","Nieuw: meerkosten normaal alternatief")])
+      header.appendChild(el("th",name));
+    head.appendChild(header);table.appendChild(head);
+    const tbody=el("tbody"), lm=new Map((legacy.decisions||[]).map(x=>[x.start,x])), rm=new Map((improved.decisions||[]).map(x=>[x.start,x]));
+    const actions={normal:tr("Normal","Normaal"),hold:tr("Hold","Vasthouden"),charge:tr("Charge","Laden"),
+      charge_then_hold:tr("Charge then hold","Laden, daarna vasthouden"),export_solar:tr("Solar export","Zon terugleveren"),
+      sell:tr("Sell","Verkopen"),room:tr("Make room","Ruimte maken")};
+    const energy=n=>typeof n==="number"?n.toLocaleString(this._lang(),{maximumFractionDigits:3})+" kWh":"—";
+    for (const key of [...new Set([...lm.keys(),...rm.keys()])].sort()) {
+      const old=lm.get(key)||{},next=rm.get(key)||{},row=el("tr");
+      const price=old.import_price??next.import_price;
+      for (const value of [key.replace("T"," ").slice(5,16),money(price),actions[old.action]||old.action||"—",
+        actions[next.action]||next.action||"—",energy(old.stored_charge_kwh)+" / "+energy(next.stored_charge_kwh),energy(next.grid_charge_capacity_stored_kwh),
+        typeof next.discharge_restricted==="boolean"?(next.discharge_restricted?tr("Yes","Ja"):tr("No","Nee")):"—",money(next.normal_alternative_extra_objective_eur)])
+        row.appendChild(el("td",value));
+      tbody.appendChild(row);
+    }
+    table.appendChild(tbody);scroll.appendChild(table);detail.appendChild(scroll);detail.appendChild(el("p",tr("The normal alternative compares continuing normal operation with the chosen decision, including later energy value and switching costs; it is not a measured saving for this slot.","Het normale alternatief vergelijkt normaal bedrijf met de gekozen beslissing, inclusief latere energiewaarde en omschakelkosten; dit is geen gemeten besparing voor dit kwartier.")));root.appendChild(detail);
+    const history=attrs.history||[];
+    const historyCard=el("section",null,"oc-card");
+    historyCard.appendChild(el("h3",tr("Shadow history · last 72 hours","Schaduwhistorie · afgelopen 72 uur")));
+    historyCard.appendChild(el("p",history.length+" "+tr("evaluation snapshots. Overlapping forecast horizons must not be added together.","berekeningsmomenten. Overlappende prognoseperiodes mogen niet bij elkaar worden opgeteld.")));
+    const histScroll=el("div",null,"oc-scroll"), histTable=el("table"), histHead=el("thead"),histHeader=el("tr");
+    for (const n of [tr("Evaluated","Berekend"),tr("Horizon end","Horizon tot"),tr("Adjusted benefit","Gecorrigeerd voordeel")]) histHeader.appendChild(el("th",n));
+    histHead.appendChild(histHeader);histTable.appendChild(histHead);
+    const histBody=el("tbody");
+    for (const item of [...history].reverse()) {
+      const row=el("tr");
+      for (const v of [String(item.evaluated_at||"").replace("T"," ").slice(0,16),String(item.horizon_end||"").replace("T"," ").slice(0,16),money(item.estimated_adjusted_saving)]) row.appendChild(el("td",v));
+      histBody.appendChild(row);
+    }
+    histTable.appendChild(histBody);histScroll.appendChild(histTable);historyCard.appendChild(histScroll);root.appendChild(historyCard);
+    this._main.replaceChildren(root);
   }
 
   _placeholder(view) {

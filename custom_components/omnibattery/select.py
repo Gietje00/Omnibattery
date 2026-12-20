@@ -105,6 +105,10 @@ async def async_setup_entry(
     ):
         entities.append(HighPriceSaleSelect(hass, entry, controller))
 
+    if controller is not None and entry.data.get(CONF_PREDICTIVE_CHARGING_MODE) == PREDICTIVE_MODE_DYNAMIC_PRICING:
+        from .pricing.comparison_entities import OptimizerModeSelect
+        entities.append(OptimizerModeSelect(hass, entry, controller))
+
     async_add_entities(entities)
 
 

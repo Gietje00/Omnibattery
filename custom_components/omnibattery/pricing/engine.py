@@ -118,6 +118,11 @@ from .chronological import (
     simulate_allocations,
 )
 from .optimizer import optimize_charge, optimizer_fallback_reason
+from .optimizer_comparison import (
+    MODE_IMPROVED, MODE_LEGACY, MODE_SHADOW, configured_optimizer_mode,
+    legacy_request, validate_candidate, compare_optimizer_plans,
+)
+from .comparison_history import ComparisonHistory
 from .plan_inputs import (  # noqa: F401  (_apply_excluded_demand_claim: re-exported)
     _apply_excluded_demand_claim,
     fleet_plan_state,
@@ -339,6 +344,8 @@ class PricingManager:
         self._hass = hass
         self._controller = controller
         self.evaluation_status = EvaluationStatus()
+        self.comparison_history = ComparisonHistory()
+        self._pending_optimizer_comparison = None
         self._last_dp_notification_key: tuple | None = None
         # The slot-start notice took the plan's card (#955).
         self._slot_start_shown = False
@@ -624,16 +631,53 @@ class PricingManager:
         Pure: runs in an executor. The plan says which one built it.
         """
         reason = optimizer_fallback_reason(request)
+        mode = request.optimizer_mode
         if reason is None:
+            # One immutable request, one executable result. Shadow never
+            # publishes its candidate, even if the old solver fails.
+            active_variant = MODE_IMPROVED if mode == MODE_IMPROVED else MODE_LEGACY
+            active_request = request if active_variant == MODE_IMPROVED else legacy_request(request)
             try:
-                result = optimize_charge(request)
-            except Exception:  # noqa: BLE001 - a plan from the allocator beats none
-                _LOGGER.exception("Dynamic pricing: optimizer failed, previous planner used")
+                result = optimize_charge(active_request)
+                if active_variant == MODE_IMPROVED:
+                    validate_candidate(request, result.plan)
+            except Exception:  # noqa: BLE001
+                _LOGGER.exception("Dynamic pricing: %s optimizer failed", active_variant)
                 reason = "optimizer_error"
+                if active_variant == MODE_IMPROVED:
+                    # Fail back to v2.0.4 planning first, before the allocator.
+                    # Never persist an automatic mode change or restore orders.
+                    try:
+                        result = optimize_charge(legacy_request(request))
+                    except Exception:  # noqa: BLE001
+                        _LOGGER.exception("Dynamic pricing: legacy fallback failed")
+                    else:
+                        result.plan.planner = "optimizer"
+                        result.plan.optimizer_variant = MODE_LEGACY
+                        result.plan.optimizer_fallback_reason = reason
+                        return result
             else:
                 result.plan.planner = "optimizer"
+                result.plan.optimizer_variant = active_variant
+                if mode == MODE_SHADOW:
+                    try:
+                        candidate = optimize_charge(request)
+                        validate_candidate(request, candidate.plan)
+                        result.plan.optimizer_comparison = compare_optimizer_plans(
+                            request, result.plan, candidate.plan
+                        )
+                    except Exception as exc:  # noqa: BLE001
+                        # The active result is already available. A comparison
+                        # failure cannot invalidate or promote a shadow plan.
+                        _LOGGER.exception("Dynamic pricing: shadow comparison failed")
+                        result.plan.optimizer_comparison = {
+                            "status": "error", "reason": type(exc).__name__,
+                            "evaluated_at": request.now.isoformat(),
+                            "horizon_end": request.horizon_end.isoformat(),
+                            "estimated_adjusted_saving": None,
+                        }
                 return result
-        result = cls.evaluate_chronological_projection(request)
+        result = cls.evaluate_chronological_projection(legacy_request(request))
         result.plan.planner = f"allocator: {reason}"
         return result
 
@@ -4085,6 +4129,9 @@ class PricingManager:
             tuple(getattr(plan, "optimizer_slot_decisions", ()))
             if decision_data.get("planner") == "optimizer" else None
         )
+        comparison = getattr(plan, "optimizer_comparison", None)
+        if isinstance(comparison, dict):
+            self._pending_optimizer_comparison = comparison
         self._controller._dp_plan_holds = (
             frozenset(getattr(plan, "holds", None) or ())
             if decision_data.get("planner") == "optimizer"
@@ -4973,6 +5020,7 @@ class PricingManager:
                     import_value_margin=(
                         margin if value_deadlines else 0.0
                     ),
+                    optimizer_mode=configured_optimizer_mode(self._controller),
                     # The optimizer holds whenever the plan costs less (#888).
                     hold_allowed=value_deadlines,
                     # The optimizer chooses which surplus to export (step 6).
@@ -5143,6 +5191,9 @@ class PricingManager:
                         "evaluated_at": now.isoformat(),
                         "horizon_end": horizon_end.isoformat(),
                         "price_source": getattr(self._controller, "price_sensor", None),
+                        "optimizer_mode": configured_optimizer_mode(self._controller),
+                        "optimizer_variant": getattr(plan, "optimizer_variant", None),
+                        "optimizer_fallback_reason": getattr(plan, "optimizer_fallback_reason", None),
                         "published_today_slots": sum(s.start.date() == day_start.date() for s in published),
                         "published_tomorrow_slots": sum(s.start.date() == (day_start + timedelta(days=1)).date() for s in published),
                         "candidate_slots": len(set(slots)),
@@ -5612,6 +5663,7 @@ class PricingManager:
             lock = self.__dict__["_dp_eval_lock"] = asyncio.Lock()
         async with lock:
             status = self.evaluation_status
+            self._pending_optimizer_comparison = None
             status.start(getattr(horizon, "value", str(horizon)))
             try:
                 outcome = await self._evaluate_dynamic_pricing_unlocked(
@@ -5631,6 +5683,10 @@ class PricingManager:
                 decision = getattr(self._controller, "_last_decision_data", None)
                 if isinstance(decision, dict) and state in ("completed", "no_grid_charge", "missing_price_data"):
                     status.record_plan(decision)
+                if state in ("completed", "no_grid_charge"):
+                    comparison = self._pending_optimizer_comparison
+                    if comparison is not None:
+                        await self.comparison_history.async_record(comparison)
                 await status.finish(state, reason, selected_count=count)
 
     def _evaluation_input_diagnostics(self, now, control_end, planning_end, slots, plan_slots, decision):
@@ -8607,7 +8663,10 @@ class PricingManager:
         # Phase 2.95: a healthy but ageing optimizer plan is refreshed even
         # when none of the material-change triggers fired. The helper uses
         # the publication time, so successful evaluations reset its timer.
-        elif self._is_optimizer_periodic_reeval(now):
+        elif (
+            configured_optimizer_mode(self._controller) in (MODE_SHADOW, MODE_IMPROVED)
+            and self._is_optimizer_periodic_reeval(now)
+        ):
             _LOGGER.info("Dynamic pricing: periodic optimizer refresh")
             await self._evaluate_dynamic_pricing(
                 horizon=DynamicPricingEvaluationHorizon.REMAINING,

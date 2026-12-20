@@ -221,6 +221,8 @@ async def async_setup_entry(
     # adding this sensor cannot make older controllers fail setup.
     if controller is not None:
         entities.append(DailyOperationTimelineSensor(controller))
+        from .pricing.comparison_entities import OptimizerComparisonSensor
+        entities.append(OptimizerComparisonSensor(controller))
 
     if controller:
         entities.append(ActiveBatteriesSensor(hass, entry, controller, coordinators))
