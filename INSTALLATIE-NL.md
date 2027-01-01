@@ -1,4 +1,4 @@
-# OmniBattery 3.0 voor Home Assistant
+# OmniBattery 3.2 voor Home Assistant
 
 [Voeg Gietje00/Omnibattery toe aan HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=Gietje00&repository=Omnibattery&category=integration) · [Broncode](https://github.com/Gietje00/Omnibattery)
 
@@ -14,6 +14,14 @@ OmniBattery bevat de accuregeling en de optionele onderdelen Energiecentrum, kos
 4. Controleer de YAML-configuratie in Home Assistant. Herstart na een geslaagde controle. Bij een fout laat je de oude bestanden staan en bekijk je het logboek. Het energiecentrum gebruikt de standaardstructuur met `packages: !include_dir_named packages` onder `homeassistant:`. De assistent maakt die sectie zelf bij een basisconfiguratie. Bij een afwijkende structuur stopt hij ter controle.
 5. Open **Energiecentrum en Tools → Accu’s en faseverdeling**. Controleer de voorgestelde totale capaciteit en vervolgens de bronnen voor net, huis, zonnepanelen, voorraad en prijzen. Controleer het teken van de netmeting bij afname én teruglevering. Kijk in **Accu’s en fasen** of alle apparaten online zijn.
 6. Stel het contract in volgens de volgende sectie. Bevestig de bronnen en tarieven op het tabblad **Beheer**. Start de installatieassistent en bekijk de actiestatus. Gebruik voor bestaande dashboards eerst **Dashboard en databestanden → Voorstel genereren** en daarna **Bijwerken met back-up**. Eigen dashboards behouden hun aanpassingen. De nieuwe tabbladen worden toegevoegd aan het door OmniBattery beheerde dashboard.
+
+## Grafisch Energiecentrum vanaf 3.2.0
+
+Installeer **ApexCharts Card** van **RomRider** in Marketplace of HACS en vernieuw de browser. De kaart is een apart frontendonderdeel. Controleer bij problemen onder **Instellingen → Dashboards → Bronnen** of de JavaScript-module voor de kaart aanwezig is. Bij de start controleert OmniBattery deze registratie. Zonder kaart verschijnt bij een nieuwe installatie de basisweergave met uitleg. Installeer je de kaart later, dan kun je **Beheer → Dashboard bijwerken** gebruiken.
+
+De weergave bevat 23 grafieken voor de accuplanning, energie, prijzen en kosten en drie voor de proefplanning. De grafieken op **Overzicht**, **Vandaag** en **Morgen** tonen de gewone prognose. Controleer op **Proefplanning** wat de prijsplanner zou doen en hoe extra autolading de prognose beïnvloedt. De grafieken stoppen bij het laatst beschikbare interval. Een onbevestigde Nederlandse uurprijs inclusief btw kan samen met de voorlopige opslag als indicatie worden weergegeven. De terugleverlijn wacht op bevestiging van het contract.
+
+Bestaande, door OmniBattery beheerde basisweergaven krijgen bij de volgende start met de kaart automatisch de grafieken. De oude indeling wordt eerst bewaard in `omnibattery/dashboards/updates`. Via **Beheer → Dashboard herstellen** kun je terug zolang het dashboard daarna niet handmatig is aangepast. Persoonlijke dashboards blijven bij deze overstap ongemoeid. De update schakelt geen regeling in. De gezamenlijke knop op **Overzicht** vraagt om bevestiging.
 
 ## Proefplanning en gezamenlijke bediening vanaf 3.1.0
 

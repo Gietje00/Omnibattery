@@ -407,7 +407,7 @@ De controle wijzigt geen historische waarden. Gebruik gelijke meetperioden en co
     return add_preview(refine_live(cfg))
 
 
-def default_dashboard():
+def native_dashboard():
     """Fresh, dependency-free native dashboard. Existing dashboards are patched, not replaced."""
     live = [
         "sensor.omnibattery_system_soc",
@@ -582,3 +582,12 @@ def default_dashboard():
             ],
         }
     )
+
+
+def default_dashboard():
+    """Graphical Energiecentrum for new installations with ApexCharts Card."""
+    if __package__:
+        from .dashboard_graphical import graphical
+    else:
+        from dashboard_graphical import graphical
+    return graphical(native_dashboard())

@@ -1,12 +1,16 @@
 """Explicit dashboard update via HA Lovelace API, never edit .storage."""
 
-import copy, json, hashlib, time
+import copy
+import hashlib
+import json
+import time
 from pathlib import Path
-from .maintenance import atomic, migrate, archive_old_files
-from .dashboard import patch, find_phone_path
-from .dashboard_bootstrap import ensure_dashboard, managed_path, PATH
+
+from .dashboard import find_phone_path, patch
+from .dashboard_bootstrap import PATH, charts_available, ensure_dashboard, managed_path
 from .dashboard_v3 import refine_v3
 from .live_power import CHARGE, DISCHARGE, STATUS
+from .maintenance import archive_old_files, atomic, migrate
 
 
 def fingerprint(value):
@@ -79,11 +83,14 @@ async def dashboard_info(hass):
     )
 
 
-def proposed(current, phone_path, managed):
+def proposed(current, phone_path, managed, charts=False):
     if managed:
-        return refine_v3(copy.deepcopy(current)), [
-            "Beheerd native dashboard bijgewerkt"
-        ]
+        updated = refine_v3(copy.deepcopy(current))
+        if charts:
+            from .dashboard_graphical import graphical
+
+            return graphical(updated), ["Grafisch Energiecentrum bijgewerkt"]
+        return updated, ["Beheerd native dashboard bijgewerkt"]
     return patch(current, phone_path)
 
 
@@ -107,7 +114,9 @@ async def prepare_dashboard_live(hass):
     dashboard, managed = await dashboard_info(hass)
     current = validate_config(copy.deepcopy(await dashboard.async_load(False)))
     phone = await hass.async_add_executor_job(find_phone_path, root)
-    new, notes = await hass.async_add_executor_job(proposed, current, phone, managed)
+    new, notes = await hass.async_add_executor_job(
+        proposed, current, phone, managed, managed and await charts_available(hass)
+    )
     validate_config(new)
     return await hass.async_add_executor_job(write_proposal, root, current, new, notes)
 
@@ -126,7 +135,11 @@ async def manage(hass, operation):
     if operation == "apply_dashboard":
         phone_path = await hass.async_add_executor_job(find_phone_path, root)
         new, notes = await hass.async_add_executor_job(
-            proposed, current, phone_path, managed
+            proposed,
+            current,
+            phone_path,
+            managed,
+            managed and await charts_available(hass),
         )
         validate_config(new)
         required = [

@@ -26,7 +26,7 @@ from homeassistant.helpers.service import async_register_admin_service
 from .coordinator import get_queue, register, auto_backup_enabled
 from .status_entities import StatusSensor, STATUS_KEYS
 from .live_sensors import LiveSensor, SENSORS
-from .fleet_sensors import FleetSensor
+from .fleet_sensors import FleetSensor, MeterSensor
 from .compatibility import installed_version, timeline_contract, TESTED_VERSION
 
 _LOGGER = logging.getLogger(__name__)
@@ -41,6 +41,8 @@ async def async_setup_entry(hass, entry, async_add_entities):
     async_add_entities(
         [
             PreviewSensor(entry),
+            MeterSensor("grid", entry),
+            MeterSensor("pv", entry),
             *(LiveSensor(key) for key in SENSORS),
             FleetSensor(entry),
             FleetSensor(entry, cell=True),

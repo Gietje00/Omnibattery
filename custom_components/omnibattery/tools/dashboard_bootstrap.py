@@ -5,6 +5,7 @@ Existing storage dashboards always win. No direct writes to .storage.
 import json
 from pathlib import Path
 
+from .dashboard_graphical import fallback_dashboard, graphical, install_hint
 from .dashboard_v3 import default_dashboard
 from .maintenance import atomic
 
@@ -15,7 +16,21 @@ def managed_path(root):
     return Path(root) / "omnibattery" / "dashboards" / "managed.json"
 
 
-def create_file(root, controls=(), ids=None):
+async def charts_available(hass):
+    """Check the dashboard resource registry without fetching or installing code."""
+    from homeassistant.components.lovelace.const import LOVELACE_DATA
+
+    resources = getattr(hass.data.get(LOVELACE_DATA), "resources", None)
+    if resources is None:
+        return False
+    await resources.async_get_info()
+    return any(
+        "apexcharts-card" in str(item.get("url", "")).lower()
+        for item in resources.async_items() or []
+    )
+
+
+def create_file(root, controls=(), ids=None, charts=True):
     """Keep local cards. Prefer the verified group switch when it is registered."""
     path = managed_path(root)
     from .dashboard_preview import MASTER, add_preview, bind_entities
@@ -55,17 +70,35 @@ def create_file(root, controls=(), ids=None):
             ):
                 return path
             updated = add_preview(deepcopy(old))
+            if updated != old:
+                bind_entities(updated, ids or {})
+            if charts:
+                # A deliberate restore to the basic layout survives a restart.
+                from .dashboard_manage import fingerprint
+
+                restored = sorted((path.parent / "updates").glob("update-*.restored"))
+                if not restored or fingerprint(old) != fingerprint(
+                    json.loads(restored[-1].read_text(encoding="utf-8"))["before"]
+                ):
+                    updated = graphical(updated, ids)
+            elif "custom:apexcharts-card" not in str(updated):
+                for view in updated.get("views", []):
+                    if view.get("path") == "overzicht" and view.get("sections"):
+                        cards = view["sections"][0].setdefault("cards", [])
+                        if install_hint() not in cards:
+                            cards.append(install_hint())
         except (ValueError, KeyError, TypeError, IndexError, AttributeError):
             return path
         if old != updated:
             from .dashboard_manage import save_journal
 
-            bind_entities(updated, ids or {})
             show_group(updated)
             save_journal(path.parent / "updates", old, updated)
             atomic(path, json.dumps(updated, ensure_ascii=False, indent=2).encode())
     elif not path.exists():
-        cfg = bind_entities(default_dashboard(), ids or {})
+        cfg = bind_entities(
+            default_dashboard() if charts else fallback_dashboard(), ids or {}
+        )
         if controls:
             for view in cfg["views"]:
                 if view.get("path") == "omni-accus":
@@ -125,7 +158,8 @@ async def ensure_dashboard(hass):
         eid = registry.async_get_entity_id(original.split(".")[0], "omnibattery", uid)
         if eid and not registry.async_get(eid).disabled_by:
             ids[original] = eid
-    path = await hass.async_add_executor_job(create_file, root, controls, ids)
+    charts = await charts_available(hass)
+    path = await hass.async_add_executor_job(create_file, root, controls, ids, charts)
     conf = {
         "title": "OmniBattery Energiecentrum",
         "icon": "mdi:home-battery",

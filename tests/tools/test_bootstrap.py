@@ -4,6 +4,7 @@ from pathlib import Path
 from custom_components.omnibattery.tools.bootstrap import install_packages, ACTIVE
 from custom_components.omnibattery.tools.dashboard_v3 import (
     default_dashboard,
+    native_dashboard,
     refine_v3,
 )
 from custom_components.omnibattery.tools.dashboard_bootstrap import create_file
@@ -73,7 +74,7 @@ class BootstrapTests(unittest.TestCase):
             self.assertEqual(view, next(v for v in json.loads(path.read_text())["views"] if v["path"] == "omni-accus"))
 
     def test_price_controls_only_when_available(self):
-        view = next(v for v in default_dashboard()["views"] if v["path"] == "instellingen")
+        view = next(v for v in native_dashboard()["views"] if v["path"] == "instellingen")
         controls = next(c for s in view["sections"] for c in s["cards"] if c.get("title") == "OmniBattery")
         rows = [r for r in controls["entities"] if isinstance(r, dict)]
         self.assertEqual(len(rows), 2)

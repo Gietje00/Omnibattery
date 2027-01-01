@@ -218,7 +218,7 @@ def test_dashboard_updates_original_preserves_controls(tmp_path):
     assert len([v for v in cfg["views"] if v["path"] == "proefplanning"]) == 1
     assert add_preview(deepcopy(cfg)) == cfg
     controls = [{"entity": f"switch.unit_{i}", "name": str(i)} for i in range(4)]
-    path = create_file(tmp_path, controls)
+    path = create_file(tmp_path, controls, charts=False)
     old = json.loads(path.read_text())
     old["views"] = [v for v in old["views"] if v["path"] != "proefplanning"]
     for v in old["views"]:

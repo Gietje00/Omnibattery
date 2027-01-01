@@ -116,6 +116,21 @@ def describe(hass):
                     ).upper(),
                     online=online,
                     floor=numeric(getattr(unit, "min_soc", config.get("min_soc"))),
+                    ceiling=numeric(getattr(unit, "max_soc", config.get("max_soc"))),
+                    charge_w=numeric(
+                        getattr(
+                            unit,
+                            "configured_max_charge_power",
+                            config.get("max_charge_power"),
+                        )
+                    ),
+                    discharge_w=numeric(
+                        getattr(
+                            unit,
+                            "configured_max_discharge_power",
+                            config.get("max_discharge_power"),
+                        )
+                    ),
                     soc=round(soc, 1) if soc is not None and 0 <= soc <= 100 else None,
                     capacity_kwh=capacity if capacity and capacity > 0 else None,
                     ac_w=round(watts) if watts is not None else None,

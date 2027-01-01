@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.2.0] - 2027-01-01
+
+- Het grafische Energiecentrum is de standaard met ApexCharts Card. De 23 grafieken, live tegels, tarieftabellen, instellingen, diagnostiek en kostenvergelijking gebruiken de gegevens van de eigen installatie.
+- Proefplanning toont drie extra grafieken met de verwachte accuacties, de accustand per scenario en de extra autolading uit het net. De gezamenlijke accuknop is ook op Overzicht beschikbaar en vraagt om bevestiging.
+- De overstap bewaart de vorige indeling en eigen kaarten. Bij een installatie zonder grafiekkaart is er een basisweergave met installatiehulp. De overstap verandert de accuregeling, prijssturing en laadpaalbediening niet.
+
 ## [3.1.0] - 2027-01-01
 
 - Eén gezamenlijke schakelaar voor Marstek-accu’s met controle van de netmeting, beschikbare accu’s en terugmelding per accu. Een mislukte overname leidt tot een poging tot vrijgave. Onbevestigde vrijgaven blijven zichtbaar, ook na een herstart.

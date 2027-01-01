@@ -13,7 +13,7 @@ from jinja2.sandbox import ImmutableSandboxedEnvironment
 from custom_components.omnibattery.tools.checks import numeric
 from custom_components.omnibattery.tools.dashboard_live import FLOW, LEGACY, refine_live
 from custom_components.omnibattery.tools.dashboard_manage import proposed
-from custom_components.omnibattery.tools.dashboard_v3 import default_dashboard
+from custom_components.omnibattery.tools.dashboard_v3 import native_dashboard
 from custom_components.omnibattery.tools.live_power import (
     AC_IN,
     AC_OUT,
@@ -150,7 +150,7 @@ def render(template, status, watts):
 
 class LiveDashboardTests(unittest.TestCase):
     def test_native_fresh_and_managed(self):
-        new = default_dashboard()
+        new = native_dashboard()
         self.assertNotIn("custom:", str(new))
         overview = new["views"][0]["sections"][0]["cards"]
         self.assertEqual(sum(STATUS in str(c) for c in overview), 1)
