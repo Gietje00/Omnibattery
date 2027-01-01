@@ -369,9 +369,14 @@ def soc(period="rolling", trial=False):
     return chart(title, lines, period, axis={"min": 0, "max": 100, "decimals": 0})
 
 
-def prices(period):
+def prices(period, *, legacy=False):
     name = "vandaag" if period == "today" else "morgen"
-    js = "const key='raw_" + period + "';" + ROWS + COST + STEP
+    js = "const key='raw_" + period + "';" + ROWS + COST
+    floor = """
+if (state('input_boolean.omni_export_floor_zero') === 'on') {
+ for (const r of blocks) r.v = Math.max(0, r.v);
+}
+"""
     return chart(
         "Inkoop all-in & teruglevering · " + name,
         [
@@ -379,7 +384,7 @@ def prices(period):
                 title,
                 color,
                 key,
-                js,
+                js + (floor if key == "sell" and not legacy else "") + STEP,
                 "€/kWh",
                 5,
                 step=True,

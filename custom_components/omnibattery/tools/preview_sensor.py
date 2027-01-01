@@ -16,6 +16,7 @@ from homeassistant.helpers.event import (
 from ..pv_check import night_residual
 from .checks import numeric
 from .device import management_device_info
+from .forecast_view import prices_for_preview
 from .preview import Fleet, simulate
 from .setup_checks import source_id
 
@@ -84,23 +85,7 @@ def _input(hass, entry):
         setting("efficiency"),
     )
     warnings = []
-    confirmed = val(CONFIRMED) == "on"
-    entity = "sensor.omnibattery_inkoopprijs" if confirmed else source_id(hass, "price")
-    data = attrs(entity)
-    extra = 0 if confirmed else numeric(val("input_number.omni_allin_opslag"))
-    if (
-        data.get("unit_of_measurement") not in ("EUR/kWh", "€/kWh")
-        or data.get("price_in_cents") is True
-        or (
-            not confirmed
-            and (
-                entity != "sensor.omnibattery_nl_uurprijs_incl_btw"
-                or extra is None
-                or not 0 < extra <= 1
-            )
-        )
-    ):
-        data = {}
+    confirmed, data, extra = prices_for_preview(hass)
     raw = tuple(
         dict(r)
         for key in ("raw_today", "raw_tomorrow")

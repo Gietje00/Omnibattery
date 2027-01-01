@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 from .dashboard_graphical import fallback_dashboard, graphical, install_hint
-from .dashboard_v3 import default_dashboard
+from .dashboard_v3 import default_dashboard, upgrade_contract_card
 from .maintenance import atomic
 
 PATH = "dashboard-omnibattery"
@@ -70,6 +70,8 @@ def create_file(root, controls=(), ids=None, charts=True):
             ):
                 return path
             updated = add_preview(deepcopy(old))
+            if not charts:
+                upgrade_contract_card(updated)
             if updated != old:
                 bind_entities(updated, ids or {})
             if charts:

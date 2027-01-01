@@ -1,8 +1,9 @@
 """Read-only readiness checks shared by dashboard, assistant and diagnostics."""
 
-from .checks import validate_day, numeric
 from datetime import datetime
 from zoneinfo import ZoneInfo
+
+from .checks import numeric, validate_day
 
 SOURCES = {
     "price": ("sensor.meterkast_dynamische_stroomprijs", ("€/kWh", "EUR/kWh")),
@@ -63,11 +64,14 @@ def checks(hass):
         if not all(present(x) for x in helpers)
         else "Aanwezig",
     )
+    confirmed = hass.states.is_state("input_boolean.omni_tools_config_confirmed", "on")
     add(
         "confirmed",
         "Contract en bronnen bevestigd",
-        hass.states.is_state("input_boolean.omni_tools_config_confirmed", "on"),
-        "Controleer de bronentiteiten en eigen contracttarieven; zet de bevestiging aan in Beheer.",
+        confirmed,
+        "Contract en bronnen zijn bevestigd."
+        if confirmed
+        else "Controleer je bronnen en tarieven en bevestig ze in Beheer.",
     )
     add(
         "status",
@@ -126,7 +130,9 @@ def checks(hass):
         "tariffs",
         "Vandaag: tarieven",
         all(prices),
-        "Volledige inkoop- en terugleverkwartieren nodig.",
+        "Voor elk kwartier zijn de inkoopprijs en terugleververgoeding bekend."
+        if all(prices)
+        else "Volledige inkoop- en terugleverkwartieren nodig.",
     )
     arc = state("sensor.omni_archief_status")
     add(

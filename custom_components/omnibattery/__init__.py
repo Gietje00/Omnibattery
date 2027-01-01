@@ -2595,6 +2595,18 @@ class ChargeDischargeController:
         midnight = now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(
             days=1
         )
+        # Dashboard only. The optional energy centre already publishes dated
+        # tariffs while device control and predictive charging are disabled.
+        entry = getattr(self, "config_entry", None)
+        if getattr(entry, "options", {}).get("tools_enabled") is True:
+            from .tools.forecast_view import complete_tomorrow
+
+            try:
+                if complete_tomorrow(self.hass, midnight.date()):
+                    return EXTENDED_MAX_HORIZON_HOURS
+            except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+                # Incomplete setup must not shorten an existing control plan.
+                pass
         ends: list[Any] = [
             (getattr(self, "_last_decision_data", None) or {}).get("energy_horizon_end")
         ]

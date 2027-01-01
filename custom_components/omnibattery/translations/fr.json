@@ -1047,6 +1047,7 @@
           "omni_allin_opslag": "Inkoopopslag (€/kWh)",
           "omni_export_aftrek": "Terugleveraftrek (€/kWh)",
           "omni_export_btw_factor": "Terugleverfactor",
+          "omni_export_floor_zero": "Prix de revente de 0 €/kWh minimum",
           "confirm": "Tarieven gecontroleerd en profiel activeren"
         }
       },
@@ -1083,6 +1084,7 @@
           "omni_allin_opslag": "Inkoopopslag €/kWh",
           "omni_export_aftrek": "Terugleveraftrek €/kWh",
           "omni_export_btw_factor": "Terugleverfactor",
+          "omni_export_floor_zero": "Prix de revente de 0 €/kWh minimum",
           "omni_archief_buy": "Vaste inkoopprijs €/kWh",
           "omni_archief_sell": "Vaste terugleverprijs €/kWh",
           "omni_archief_fee": "Verschil vaste maandkosten €"

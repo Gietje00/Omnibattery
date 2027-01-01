@@ -10,11 +10,13 @@ if __package__:
     from .dashboard_v3 import (
         action,
         entities,
+        export_floor_row,
         heading,
         link,
         markdown,
         native_dashboard,
         section,
+        upgrade_contract_card,
     )
 else:
     import dashboard_charts as graph
@@ -24,11 +26,13 @@ else:
     from dashboard_v3 import (
         action,
         entities,
+        export_floor_row,
         heading,
         link,
         markdown,
         native_dashboard,
         section,
+        upgrade_contract_card,
     )
 
 PREDICT = "switch.omnibattery_predictive_charging"
@@ -86,6 +90,23 @@ Laatste plan · {{ as_local(evaluated).strftime('%d-%m %H:%M') if evaluated else
 {% if state_attr(e,'cheaper_to_import_kwh') is number %}
 
 Goedkoper rechtstreeks inkopen · **{{ state_attr(e,'cheaper_to_import_kwh') }} kWh**{% endif %}"""
+
+FORECAST = """{% set e='sensor.omnibattery_daily_operation_timeline' %}
+{% set f=state_attr(e,'forecast_info') or {} %}
+{% set src=state_attr(e,'sources') or {} %}
+{% set n=state_attr('sensor.omnibattery_expected_home_consumption_profile','total_profile_days') %}
+{% if not has_value(e) or state_attr(e,'stale') %}**Wacht op een actuele prognose.**
+{% else %}{{ f.get('message') or 'Wacht op de nieuwe tijdlijn.' }}{% if f.get('until') %} Laatste tijdstip · **{{ as_local(as_datetime(f.until)).strftime('%d-%m %H:%M') }}**.{% endif %}
+
+{% if f.get('solar_tomorrow_kwh') is number %}Zon morgen in de prognose · **{{ f.solar_tomorrow_kwh | round(2) }} kWh**
+{% elif src.get('solar_forecast') in [none,'zero_fallback','unavailable','none'] %}Geen bruikbare zonneprognose. De berekening gaat voorlopig uit van 0 kWh.
+{% else %}Nog geen volledig dagtotaal voor zon.{% endif %}
+{% if f.get('solar_sensor') %}
+
+Zonnesensor · `{{ f.solar_sensor | e }}`{% endif %}
+
+Verbruik · {{ 'eigen profiel' if src.get('consumption_forecast') in ['profile','learned'] else 'voorlopige schatting' }}{% if n is number %} · {{ n }} profieldagen{% endif %}.
+{% endif %}"""
 
 PRICES = """{% set s=states('input_text.omni_tools_price_source') %}
 {% if not is_state('input_boolean.omni_tools_config_confirmed','on') %}**Contract nog niet bevestigd.** Alleen een voorlopige inkoopprijs is mogelijk bij een geschikte prijsbron. De terugleververgoeding blijft leeg.
@@ -364,7 +385,7 @@ def day(period, original):
         graph.soc(period),
         graph.prices(period),
         graph.actions(period),
-        markdown(PRICES),
+        markdown(FORECAST + "\n\n" + PRICES if tomorrow else PRICES),
     ]
     right = [graph.power(period), graph.hours(period)]
     if tomorrow:
@@ -397,6 +418,46 @@ def day(period, original):
             ]
         )
     return [section(left), section(right)]
+
+
+def _tariff_card(*, legacy=False):
+    card = entities(
+        "Stroomtarieven · contractinstellingen",
+        [
+            {"entity": e, "name": name}
+            for e, name in (
+                ("input_text.omni_tools_price_source", "Prijsbron"),
+                (graph.BUY, "Actuele inkoop all-in"),
+                (graph.SELL, "Actuele terugleververgoeding"),
+                ("input_number.omni_allin_opslag", "Inkoopopslag"),
+                ("input_number.omni_export_aftrek", "Terugleveraftrek"),
+                ("input_number.omni_export_btw_factor", "Terugleverfactor"),
+            )
+        ],
+    )
+    if not legacy:
+        card["entities"].append(export_floor_row())
+    return card
+
+
+def _upgrade_tariffs(path, groups):
+    if path == "morgen":
+        for group in groups:
+            for i, card in enumerate(group.get("cards", [])):
+                if card == markdown(PRICES):
+                    group["cards"][i] = markdown(FORECAST + "\n\n" + PRICES)
+    if path == "instellingen":
+        old, new = _tariff_card(legacy=True), _tariff_card()
+    elif path in ("vandaag", "morgen"):
+        period = "today" if path == "vandaag" else "tomorrow"
+        old, new = graph.prices(period, legacy=True), graph.prices(period)
+    else:
+        return
+    for group in groups:
+        for i, card in enumerate(group.get("cards", [])):
+            if card == old:
+                group["cards"][i] = new
+                return
 
 
 def settings(fallback):
@@ -459,20 +520,7 @@ def settings(fallback):
         section(
             [
                 heading("Stroomtarieven", "mdi:currency-eur"),
-                entities(
-                    "Stroomtarieven · contractinstellingen",
-                    [
-                        {"entity": e, "name": name}
-                        for e, name in (
-                            ("input_text.omni_tools_price_source", "Prijsbron"),
-                            (graph.BUY, "Actuele inkoop all-in"),
-                            (graph.SELL, "Actuele terugleververgoeding"),
-                            ("input_number.omni_allin_opslag", "Inkoopopslag"),
-                            ("input_number.omni_export_aftrek", "Terugleveraftrek"),
-                            ("input_number.omni_export_btw_factor", "Terugleverfactor"),
-                        )
-                    ],
-                ),
+                _tariff_card(),
                 markdown(PRICES),
                 heading("Batterijgrenzen", "mdi:battery-lock"),
                 markdown(LIMITS, "Grenzen per accu"),
@@ -869,6 +917,7 @@ def graphical(cfg, ids=None):
         from .dashboard_preview import bind_entities
     else:
         from dashboard_preview import bind_entities
+    upgrade_contract_card(cfg)
     source = native_dashboard()
     designs = _design(source)
     rendered = {
@@ -907,6 +956,7 @@ def graphical(cfg, ids=None):
             }
 
         if markers(new) & markers(sections):
+            _upgrade_tariffs(path, sections)
             if path == "overzicht":
                 _upgrade_planning_tiles(sections)
             continue
@@ -925,6 +975,10 @@ def graphical(cfg, ids=None):
                 extras.append({**sec, "cards": rest})
         if found:
             v["sections"] = new + extras
+    if __package__ and not any(v.get("path") == "proefplanning" for v in cfg["views"]):
+        from .dashboard_compact import clean_cards
+
+        clean_cards(cfg)
     return cfg
 
 

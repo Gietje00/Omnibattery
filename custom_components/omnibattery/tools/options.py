@@ -10,7 +10,7 @@ from homeassistant.core import Context
 
 from .coordinator import admin, get_queue
 from .installation import sources, valid_price
-from .profile_options import ProfileOptions
+from .profile_options import FLOOR_KEY, ProfileOptions
 from .queue import INSTALL, MAINTENANCE, NAMES
 
 GROUPS = {
@@ -18,6 +18,7 @@ GROUPS = {
         "omni_allin_opslag",
         "omni_export_aftrek",
         "omni_export_btw_factor",
+        FLOOR_KEY,
         "omni_archief_buy",
         "omni_archief_sell",
         "omni_archief_fee",
@@ -37,7 +38,9 @@ GROUPS = {
 
 def entity(key):
     return (
-        "input_boolean." if key == "omni_tools_solar_enabled" else "input_number."
+        "input_boolean."
+        if key in ("omni_tools_solar_enabled", FLOOR_KEY)
+        else "input_number."
     ) + key
 
 
@@ -187,7 +190,19 @@ class ToolsOptions(ProfileOptions):
             try:
                 context = self.context_for_action()
                 await admin(self.hass, context)
-                q.submit(user_input["action"], SimpleNamespace(context=context))
+                if user_input["action"] == "hide_preview":
+                    from .dashboard_manage import manage
+
+                    if q.busy:
+                        raise RuntimeError("Er loopt onderhoud.")
+
+                    async def compact(call):
+                        return await manage(self.hass, "hide_preview")
+
+                    q.handlers["settings"] = compact
+                    q.submit("settings", SimpleNamespace(context=context))
+                else:
+                    q.submit(user_input["action"], SimpleNamespace(context=context))
                 return await self.async_step_status()
             except Exception:
                 errors["base"] = "busy_or_missing"
@@ -200,6 +215,7 @@ class ToolsOptions(ProfileOptions):
                             "prepare_dashboard": "Voorstel genereren",
                             "apply_dashboard": "Bijwerken met back-up",
                             "restore_dashboard": "Vorige versie herstellen",
+                            "hide_preview": "Proefplanning verwijderen met back-up",
                             "check_files": "Bestanden controleren",
                             "archive_old_files": "Oude bestanden archiveren",
                             "backup": "Database back-up",
@@ -218,9 +234,11 @@ class ToolsOptions(ProfileOptions):
         errors = {}
         for key in GROUPS[group]:
             state = self.hass.states.get(entity(key))
+            if key == FLOOR_KEY and state is None:
+                continue
             if not state or state.state in ("unknown", "unavailable"):
                 return self.async_abort(reason="helpers_missing")
-            if key == "omni_tools_solar_enabled":
+            if entity(key).startswith("input_boolean."):
                 old[key] = state.state == "on"
                 validator = bool
             else:

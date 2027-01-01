@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.2.2] - 2027-01-01
+
+- De terugleververgoeding kan per contract op minimaal € 0/kWh worden begrensd. De instelling geldt voor de actuele prijs, beide daglijsten en de prijsgrafieken. Negatieve inkoopprijzen blijven mogelijk.
+- Bij volledige inkoopprijzen voor morgen kan de tijdlijn ook zonder actieve prijssturing tot de volgende middernacht doorlopen. Op **Morgen** staan de gebruikte zonneprognose, het aantal profieldagen en de reden als de grafiek eerder stopt.
+- Via **Energiecentrum en Tools → Dashboard** kun je de standaardproefplanning met de extra voorbeeldlading verwijderen. Het beheerde dashboard wordt eerst opgeslagen. Aangepaste proefpagina’s blijven behouden.
+- Accuregeling, prijssturing en laadpaalbediening blijven afzonderlijke keuzes. De update zet ze niet aan.
+
 ## [3.2.1] - 2027-01-01
 
 - De tegel voor de ontlaadreserve verschijnt alleen als de bijbehorende sensor een geldige stand heeft. Zo werkt Overzicht ook zonder dynamische prijsmodus. De update herkent de oorspronkelijke tegelgroep van 3.2.0 en bewaart eigen aanpassingen.

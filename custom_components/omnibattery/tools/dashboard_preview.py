@@ -123,6 +123,15 @@ def add_preview(cfg):
     """Add missing cards only. Preserve custom views, device controls and existing IDs."""
     views = cfg.get("views", [])
     info = {v.get("path"): v for v in views if isinstance(v, dict)}
+    # When a managed overview already has the group controls but no trial
+    # tab, the owner chose the compact dashboard. Keep it across upgrades.
+    if PATH not in info and any(
+        item.get("card", {}).get("title") == "Accuregeling"
+        for section in info.get("omni-accus", {}).get("sections", [])
+        for item in section.get("cards", [])
+        if isinstance(item, dict)
+    ):
+        return cfg
     if (
         PATH in info
         or not {"overzicht", "vandaag", "morgen", "omni-accus"} <= info.keys()

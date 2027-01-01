@@ -164,6 +164,46 @@ def outage_section():
     )
 
 
+def export_floor_row():
+    """Older locally managed packages may not have this helper."""
+    key = "input_boolean.omni_export_floor_zero"
+    return {
+        "type": "conditional",
+        "conditions": [{"condition": "state", "entity": key, "state": ["on", "off"]}],
+        "row": {"entity": key, "name": "Terugleververgoeding minimaal € 0/kWh"},
+    }
+
+
+def contract_card(*, legacy=False):
+    card = entities(
+        "Contracttarieven",
+        [
+            "input_number.omni_allin_opslag",
+            "input_number.omni_export_aftrek",
+            "input_number.omni_export_btw_factor",
+            "input_number.omni_archief_buy",
+            "input_number.omni_archief_sell",
+            "input_number.omni_archief_fee",
+            "input_boolean.omni_tools_config_confirmed",
+        ],
+    )
+    if not legacy:
+        card["entities"].insert(3, export_floor_row())
+    return card
+
+
+def upgrade_contract_card(cfg):
+    """Update the generated card only, keeping local edits and other cards intact."""
+    for view in cfg.get("views", []):
+        if view.get("path") != "beheer":
+            continue
+        for group in view.get("sections", []):
+            for i, card in enumerate(group.get("cards", [])):
+                if card == contract_card(legacy=True):
+                    group["cards"][i] = contract_card()
+                    return
+
+
 def wizard_section():
     return section(
         [
@@ -219,18 +259,7 @@ def wizard_section():
                     for k in ("price", "grid", "load", "pv", "stock")
                 ],
             ),
-            entities(
-                "Contracttarieven",
-                [
-                    "input_number.omni_allin_opslag",
-                    "input_number.omni_export_aftrek",
-                    "input_number.omni_export_btw_factor",
-                    "input_number.omni_archief_buy",
-                    "input_number.omni_archief_sell",
-                    "input_number.omni_archief_fee",
-                    "input_boolean.omni_tools_config_confirmed",
-                ],
-            ),
+            contract_card(),
             markdown(
                 "De bron-ID’s worden in de beheerde packages gebruikt. Controleer tarieven en eenheden; koppel de berekende inkoop- en terugleverprijs zo nodig zelf aan de originele OmniBattery. Historische gegevens worden niet overschreven."
             ),
@@ -437,13 +466,17 @@ def native_dashboard():
         "switch.omnibattery_predictive_charging",
         {
             "type": "conditional",
-            "conditions": [{"condition": "state", "entity": discharge, "state": ["on", "off"]}],
+            "conditions": [
+                {"condition": "state", "entity": discharge, "state": ["on", "off"]}
+            ],
             "row": {"entity": discharge},
         },
         "number.omnibattery_predictive_safety_margin_pct",
         {
             "type": "conditional",
-            "conditions": [{"condition": "numeric_state", "entity": efficiency, "above": 0}],
+            "conditions": [
+                {"condition": "numeric_state", "entity": efficiency, "above": 0}
+            ],
             "row": {"entity": efficiency},
         },
     ]

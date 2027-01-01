@@ -132,7 +132,17 @@ async def manage(hass, operation):
     dashboard, managed = await dashboard_info(hass)
     current = validate_config(copy.deepcopy(await dashboard.async_load(False)))
     folder = root / "omnibattery" / "dashboards" / "updates"
-    if operation == "apply_dashboard":
+    if operation == "hide_preview":
+        from .dashboard_compact import without_trial
+
+        if not managed:
+            raise RuntimeError("De compacte indeling vereist het beheerde dashboard.")
+        new = validate_config(without_trial(copy.deepcopy(current)))
+        if new == current:
+            return {"message": "De proefplanning is al verwijderd."}
+        notes = ["Proefplanning en voorbeeldlading verwijderd"]
+        journal = await hass.async_add_executor_job(save_journal, folder, current, new)
+    elif operation == "apply_dashboard":
         phone_path = await hass.async_add_executor_job(find_phone_path, root)
         new, notes = await hass.async_add_executor_job(
             proposed,

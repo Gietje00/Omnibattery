@@ -2471,6 +2471,15 @@ class DailyOperationTimelineSensor(SensorEntity):
         ):
             return self._attributes_cache
         attributes = _daily_operation_timeline_attributes(self._controller)
+        entry = getattr(self._controller, "config_entry", None)
+        if getattr(entry, "options", {}).get("tools_enabled") is True:
+            from .tools.forecast_view import forecast_info
+
+            try:
+                attributes["forecast_info"] = forecast_info(self._controller, attributes)
+            except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+                # An incomplete snapshot remains available during startup.
+                pass
         # Building the snapshot can advance the clock and bump the revision;
         # cache under the post-build value or the next read rebuilds again.
         revision = _timeline_read(manager, "revision", _TIMELINE_MISSING)

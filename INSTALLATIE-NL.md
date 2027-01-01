@@ -23,6 +23,14 @@ De weergave bevat 23 grafieken voor de accuplanning, energie, prijzen en kosten 
 
 Bestaande, door OmniBattery beheerde basisweergaven krijgen bij de volgende start met de kaart automatisch de grafieken. De oude indeling wordt eerst bewaard in `omnibattery/dashboards/updates`. Via **Beheer → Dashboard herstellen** kun je terug zolang het dashboard daarna niet handmatig is aangepast. Persoonlijke dashboards blijven bij deze overstap ongemoeid. De update schakelt geen regeling in. De gezamenlijke knop op **Overzicht** vraagt om bevestiging.
 
+### Prognose en compacte indeling vanaf 3.2.2
+
+**Morgen** toont de verwachte zonneproductie en het einde van de prognose. Met complete kwartierblokken voor morgen kan het Energiecentrum de hele dag tonen, ook wanneer voorspellend laden uit staat. Bij onvoldoende prijsgegevens blijft het bestaande bereik van ten minste twaalf uur gelden voor de basisprognose. Als de planner zelf geen prognose levert, blijven de betreffende delen leeg. Controleer bij **Sensoren** de resterende zonneprognose en de aan het energiedashboard gekoppelde dakvlakken. Selecteer elk dakvlak één keer.
+
+Kies onder **Energiecentrum en Tools → Dashboard** de actie **Proefplanning verwijderen met back-up** om de proefpagina, verwijzingen en de keuzelijst voor extra autolading uit het beheerde dashboard te halen. Via **Dashboard herstellen** kun je de vorige indeling terugzetten. Je kunt accuregeling en voorspellend laden apart inschakelen.
+
+Een laadpaal achter de hoofdmeter telt bij normaal gebruik mee in het geleerde huisverbruik, zolang die belasting niet is uitgesloten. Een herhaald nachtelijk laadpatroon kan de raming beïnvloeden. Zonder een aparte meting weet het systeem niet wanneer de auto ingeplugd is. Tel hetzelfde verbruik niet nog eens als extra lading mee.
+
 ## Proefplanning en gezamenlijke bediening vanaf 3.1.0
 
 Open **Energiecentrum → Proefplanning**. De kolommen tonen de berekende eindstand per uur en per kwartier. De eerste kolom volgt het huishoudelijk verbruik. De tweede speelt dezelfde prognose door met de prijsplanner. Er worden geen afspraken of opdrachten naar de actieve regeling geschreven. Controleer de vermogens en het rendement van de virtuele accu onder Instellingen. De proef behandelt de accu’s als één geheel en berekent geen exacte fasestromen.
@@ -58,6 +66,7 @@ Bij eigen YAML, dubbele archiefmappen of afwijkende koppelingen kan de assistent
 - Kies **Energiecentrum en Tools → Contractprofielen**. Maak per leverancier of contractperiode een eigen profiel. Gebruik de bedragen op het actuele contract. Bij een overstap kies je een ander profiel, controleer je de velden en bevestig je de activering. De laatst gekozen tarieven gaan meteen in.
 - De onafhankelijke bron moet bedragen in €/kWh leveren met `raw_today` en later `raw_tomorrow`. Per kwartier zijn `start`, `end` en `value` nodig. Gebruik tijdstippen met tijdzone. Een bron met uitsluitend de prijs van dit moment volstaat niet voor de nachtplanning. Kies als invoer nooit de twee uitgaande OmniBattery-prijssensoren.
 - De berekening voor inkoop is bronprijs + opslag. Teruglevering is bronprijs / factor − aftrek. Controleer welke belastingen en toeslagen al in de bronprijs zitten. Gebruik dit profiel alleen als beide formules aansluiten bij het contract. Een leveranciersnaam haalt geen contractgegevens op. De vaste referentietarieven voor de kostenvergelijking stel je apart in.
+- Schakel **Terugleververgoeding minimaal € 0/kWh** alleen in als dat in je contract staat. De grens geldt na deling en aftrek, ook in de grafiek bij gebruik van de reservebron. De inkoopprijs kan negatief blijven. Bij oudere profielen staat de grens standaard uit.
 - Selecteer bij de dynamische prijsinstellingen van OmniBattery `sensor.omnibattery_inkoopprijs` en `sensor.omnibattery_terugleverprijs`. Vergelijk meerdere kwartieren met de leveranciersapp. Controleer bij een wissel ook de eerstvolgende geplande laadblokken. De auto kan dezelfde inkoopcurve gebruiken.
 - Koppel een actuele PV-productiemeter en zo mogelijk een prognose. De optionele schatting via Open-Meteo gebruikt na activering de ingestelde locatie en het ingevoerde piekvermogen. Controleer de opbrengst op bewolkte én zonnige dagen.
 

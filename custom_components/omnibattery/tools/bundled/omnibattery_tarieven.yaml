@@ -22,6 +22,10 @@ input_number:
     step: 0.01
     mode: box
 input_boolean:
+  # Bewaar de gekozen stand bij een herstart. Bestaande contracten beginnen met uit.
+  omni_export_floor_zero:
+    name: OmniBattery terugleververgoeding minimaal € 0
+    icon: mdi:cash-lock
   omni_tarief_helpers_ingesteld:
     name: OmniBattery tariefdefaults ingesteld
     icon: mdi:check-circle
@@ -168,7 +172,12 @@ template:
           {% set ns.value = r.get('value') %}
         {% endif %}
       {% endfor %}
-      {{ (ns.value | float / (states('input_number.omni_export_btw_factor') | float(1.21) if is_state('input_boolean.omni_tarief_helpers_ingesteld', 'on') else 1.21) - (states('input_number.omni_export_aftrek') | float(0.013) if is_state('input_boolean.omni_tarief_helpers_ingesteld', 'on') else 0.013)) | round(5) if ns.value is not none else none }}
+      {% if ns.value is not none %}
+        {% set price = (ns.value | float / (states('input_number.omni_export_btw_factor') | float(1.21) if is_state('input_boolean.omni_tarief_helpers_ingesteld', 'on') else 1.21) - (states('input_number.omni_export_aftrek') | float(0.013) if is_state('input_boolean.omni_tarief_helpers_ingesteld', 'on') else 0.013)) | round(5) %}
+        {{ [0, price] | max if is_state('input_boolean.omni_export_floor_zero', 'on') else price }}
+      {% else %}
+        {{ none }}
+      {% endif %}
     attributes:
       raw_today: |-
         {% set rows = state_attr((states('input_text.omni_tools_price_source') if states('input_text.omni_tools_price_source').startswith('sensor.') else 'sensor.meterkast_dynamische_stroomprijs'), 'raw_today') or [] %}
@@ -178,7 +187,11 @@ template:
           {% set s = as_datetime(r.get('start'), none) %}
           {% set e = as_datetime(r.get('end'), none) %}
           {% if s is not none and e is not none and s.tzinfo is not none and e.tzinfo is not none and as_local(s).date() == date and as_timestamp(e) > as_timestamp(s) and is_number(r.get('value')) %}
-            {% set ns.rows = ns.rows + [dict(start=s.isoformat().replace('+00:00', 'Z'), end=e.isoformat().replace('+00:00', 'Z'), value=(r.get('value') | float / (states('input_number.omni_export_btw_factor') | float(1.21) if is_state('input_boolean.omni_tarief_helpers_ingesteld', 'on') else 1.21) - (states('input_number.omni_export_aftrek') | float(0.013) if is_state('input_boolean.omni_tarief_helpers_ingesteld', 'on') else 0.013)) | round(5))] %}
+            {% set price = (r.get('value') | float / (states('input_number.omni_export_btw_factor') | float(1.21) if is_state('input_boolean.omni_tarief_helpers_ingesteld', 'on') else 1.21) - (states('input_number.omni_export_aftrek') | float(0.013) if is_state('input_boolean.omni_tarief_helpers_ingesteld', 'on') else 0.013)) | round(5) %}
+            {% if is_state('input_boolean.omni_export_floor_zero', 'on') %}
+              {% set price = [0, price] | max %}
+            {% endif %}
+            {% set ns.rows = ns.rows + [dict(start=s.isoformat().replace('+00:00', 'Z'), end=e.isoformat().replace('+00:00', 'Z'), value=price)] %}
           {% endif %}
         {% endfor %}
         {{ ns.rows | sort(attribute='start') }}
@@ -190,7 +203,11 @@ template:
           {% set s = as_datetime(r.get('start'), none) %}
           {% set e = as_datetime(r.get('end'), none) %}
           {% if s is not none and e is not none and s.tzinfo is not none and e.tzinfo is not none and as_local(s).date() == date and as_timestamp(e) > as_timestamp(s) and is_number(r.get('value')) %}
-            {% set ns.rows = ns.rows + [dict(start=s.isoformat().replace('+00:00', 'Z'), end=e.isoformat().replace('+00:00', 'Z'), value=(r.get('value') | float / (states('input_number.omni_export_btw_factor') | float(1.21) if is_state('input_boolean.omni_tarief_helpers_ingesteld', 'on') else 1.21) - (states('input_number.omni_export_aftrek') | float(0.013) if is_state('input_boolean.omni_tarief_helpers_ingesteld', 'on') else 0.013)) | round(5))] %}
+            {% set price = (r.get('value') | float / (states('input_number.omni_export_btw_factor') | float(1.21) if is_state('input_boolean.omni_tarief_helpers_ingesteld', 'on') else 1.21) - (states('input_number.omni_export_aftrek') | float(0.013) if is_state('input_boolean.omni_tarief_helpers_ingesteld', 'on') else 0.013)) | round(5) %}
+            {% if is_state('input_boolean.omni_export_floor_zero', 'on') %}
+              {% set price = [0, price] | max %}
+            {% endif %}
+            {% set ns.rows = ns.rows + [dict(start=s.isoformat().replace('+00:00', 'Z'), end=e.isoformat().replace('+00:00', 'Z'), value=price)] %}
           {% endif %}
         {% endfor %}
         {{ ns.rows | sort(attribute='start') }}

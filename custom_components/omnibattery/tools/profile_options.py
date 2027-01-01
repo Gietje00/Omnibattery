@@ -11,6 +11,8 @@ from .coordinator import admin, get_queue
 from .installation import TARIFFS, describe, sources, valid_price
 
 PRICE_SOURCE = "input_text.omni_tools_price_source"
+FLOOR_KEY = "omni_export_floor_zero"
+FLOOR_ENTITY = "input_boolean." + FLOOR_KEY
 
 
 async def save_helpers(hass, context, changes):
@@ -27,14 +29,19 @@ async def save_helpers(hass, context, changes):
             ):
                 raise ValueError(key)
             before[key] = float(state.state)
+        elif key == FLOOR_ENTITY:
+            if not isinstance(changes[key], bool) or state.state not in ("on", "off"):
+                raise ValueError(key)
+            before[key] = state.state == "on"
         else:
             before[key] = state.state
 
     async def write(key, val):
+        boolean = key == FLOOR_ENTITY
         await hass.services.async_call(
             key.split(".")[0],
-            "set_value",
-            {"entity_id": key, "value": val},
+            ("turn_on" if val else "turn_off") if boolean else "set_value",
+            {"entity_id": key} if boolean else {"entity_id": key, "value": val},
             context=context,
             blocking=True,
         )
@@ -135,6 +142,15 @@ class ProfileOptions:
         name = self._profile_name
         defaults = profiles.get(name, {})
         errors = {}
+        floor_state = self.hass.states.get(FLOOR_ENTITY)
+        # A local, older tariff package may not provide the optional helper.
+        has_floor = floor_state is not None and floor_state.state in ("on", "off")
+        if not has_floor and (
+            floor_state is not None
+            or defaults.get(FLOOR_KEY)
+            or (user_input or {}).get(FLOOR_KEY)
+        ):
+            return self.async_abort(reason="helpers_missing")
         if user_input is not None:
             label = user_input["supplier"].strip()
             fields = {k: user_input[k] for k in (*TARIFFS, "price")}
@@ -149,6 +165,10 @@ class ProfileOptions:
                 errors["price"] = "invalid_price"
             else:
                 changes = {"input_number." + k: fields[k] for k in TARIFFS}
+                if has_floor:
+                    # Switching to an old profile must undo the previous floor.
+                    fields[FLOOR_KEY] = user_input.get(FLOOR_KEY, False)
+                    changes[FLOOR_ENTITY] = fields[FLOOR_KEY]
                 changes[PRICE_SOURCE] = fields["price"]
                 try:
                     await self._commit_helpers(changes)
@@ -184,6 +204,10 @@ class ProfileOptions:
                     min=float(state.attributes["min"]),
                     max=float(state.attributes["max"]),
                 ),
+            )
+        if has_floor:
+            schema[vol.Required(FLOOR_KEY, default=defaults.get(FLOOR_KEY, False))] = (
+                bool
             )
         schema[vol.Required("confirm", default=False)] = bool
         return self.async_show_form(
