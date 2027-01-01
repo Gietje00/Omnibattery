@@ -99,7 +99,7 @@ template:
           {% set s = as_datetime(r.get('start'), none) %}
           {% set e = as_datetime(r.get('end'), none) %}
           {% if s is not none and e is not none and s.tzinfo is not none and e.tzinfo is not none and as_local(s).date() == date and as_timestamp(e) > as_timestamp(s) and is_number(r.get('value')) %}
-            {% set ns.rows = ns.rows + [dict(start=s.isoformat(), end=e.isoformat(), value=(r.get('value') | float + (states('input_number.omni_allin_opslag') | float(0.1279) if is_state('input_boolean.omni_tarief_helpers_ingesteld', 'on') else 0.1279)) | round(5))] %}
+            {% set ns.rows = ns.rows + [dict(start=s.isoformat().replace('+00:00', 'Z'), end=e.isoformat().replace('+00:00', 'Z'), value=(r.get('value') | float + (states('input_number.omni_allin_opslag') | float(0.1279) if is_state('input_boolean.omni_tarief_helpers_ingesteld', 'on') else 0.1279)) | round(5))] %}
           {% endif %}
         {% endfor %}
         {{ ns.rows | sort(attribute='start') }}
@@ -111,7 +111,7 @@ template:
           {% set s = as_datetime(r.get('start'), none) %}
           {% set e = as_datetime(r.get('end'), none) %}
           {% if s is not none and e is not none and s.tzinfo is not none and e.tzinfo is not none and as_local(s).date() == date and as_timestamp(e) > as_timestamp(s) and is_number(r.get('value')) %}
-            {% set ns.rows = ns.rows + [dict(start=s.isoformat(), end=e.isoformat(), value=(r.get('value') | float + (states('input_number.omni_allin_opslag') | float(0.1279) if is_state('input_boolean.omni_tarief_helpers_ingesteld', 'on') else 0.1279)) | round(5))] %}
+            {% set ns.rows = ns.rows + [dict(start=s.isoformat().replace('+00:00', 'Z'), end=e.isoformat().replace('+00:00', 'Z'), value=(r.get('value') | float + (states('input_number.omni_allin_opslag') | float(0.1279) if is_state('input_boolean.omni_tarief_helpers_ingesteld', 'on') else 0.1279)) | round(5))] %}
           {% endif %}
         {% endfor %}
         {{ ns.rows | sort(attribute='start') }}
@@ -178,7 +178,7 @@ template:
           {% set s = as_datetime(r.get('start'), none) %}
           {% set e = as_datetime(r.get('end'), none) %}
           {% if s is not none and e is not none and s.tzinfo is not none and e.tzinfo is not none and as_local(s).date() == date and as_timestamp(e) > as_timestamp(s) and is_number(r.get('value')) %}
-            {% set ns.rows = ns.rows + [dict(start=s.isoformat(), end=e.isoformat(), value=(r.get('value') | float / (states('input_number.omni_export_btw_factor') | float(1.21) if is_state('input_boolean.omni_tarief_helpers_ingesteld', 'on') else 1.21) - (states('input_number.omni_export_aftrek') | float(0.013) if is_state('input_boolean.omni_tarief_helpers_ingesteld', 'on') else 0.013)) | round(5))] %}
+            {% set ns.rows = ns.rows + [dict(start=s.isoformat().replace('+00:00', 'Z'), end=e.isoformat().replace('+00:00', 'Z'), value=(r.get('value') | float / (states('input_number.omni_export_btw_factor') | float(1.21) if is_state('input_boolean.omni_tarief_helpers_ingesteld', 'on') else 1.21) - (states('input_number.omni_export_aftrek') | float(0.013) if is_state('input_boolean.omni_tarief_helpers_ingesteld', 'on') else 0.013)) | round(5))] %}
           {% endif %}
         {% endfor %}
         {{ ns.rows | sort(attribute='start') }}
@@ -190,7 +190,7 @@ template:
           {% set s = as_datetime(r.get('start'), none) %}
           {% set e = as_datetime(r.get('end'), none) %}
           {% if s is not none and e is not none and s.tzinfo is not none and e.tzinfo is not none and as_local(s).date() == date and as_timestamp(e) > as_timestamp(s) and is_number(r.get('value')) %}
-            {% set ns.rows = ns.rows + [dict(start=s.isoformat(), end=e.isoformat(), value=(r.get('value') | float / (states('input_number.omni_export_btw_factor') | float(1.21) if is_state('input_boolean.omni_tarief_helpers_ingesteld', 'on') else 1.21) - (states('input_number.omni_export_aftrek') | float(0.013) if is_state('input_boolean.omni_tarief_helpers_ingesteld', 'on') else 0.013)) | round(5))] %}
+            {% set ns.rows = ns.rows + [dict(start=s.isoformat().replace('+00:00', 'Z'), end=e.isoformat().replace('+00:00', 'Z'), value=(r.get('value') | float / (states('input_number.omni_export_btw_factor') | float(1.21) if is_state('input_boolean.omni_tarief_helpers_ingesteld', 'on') else 1.21) - (states('input_number.omni_export_aftrek') | float(0.013) if is_state('input_boolean.omni_tarief_helpers_ingesteld', 'on') else 0.013)) | round(5))] %}
           {% endif %}
         {% endfor %}
         {{ ns.rows | sort(attribute='start') }}

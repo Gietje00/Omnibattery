@@ -9,8 +9,11 @@ import yaml
 from homeassistant.components.template import DATA_COORDINATORS
 from homeassistant.core import SupportsResponse
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.json import json_bytes
+from homeassistant.helpers.template import Template
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
+from custom_components.omnibattery.tools.checks import validate_day
 
 ZONE = ZoneInfo("Europe/Amsterdam")
 PACKAGE = Path(__file__).parents[1] / "examples" / "omnibattery_nordpool_nl.yaml"
@@ -66,6 +69,16 @@ async def test_nl_template(hass, freezer, date, count):
     assert state.attributes["raw_today"][0]["value"] == -0.01234
     assert len(state.attributes["raw_tomorrow"]) == 96
     assert state.attributes["tomorrow_valid"] is True
+    assert len(json_bytes(dict(state.attributes))) <= 16384
+    # Test the two downstream tariff templates without creating a real contract.
+    entity_id = "input_text.omni_tools_price_source"
+    hass.states.async_set(entity_id, state.entity_id)
+    path = PACKAGE.parents[1] / "custom_components/omnibattery/tools/bundled/omnibattery_tarieven.yaml"
+    for spec in yaml.safe_load(path.read_text(encoding="utf-8"))["template"][0]["sensor"]:
+        attrs = {k: Template(t, hass).async_render() for k, t in spec["attributes"].items()}
+        assert validate_day(attrs["raw_today"], datetime.fromisoformat(date).date(), ZONE)["complete"]
+        assert validate_day(attrs["raw_tomorrow"], datetime.fromisoformat(tomorrow).date(), ZONE)["complete"]
+        assert len(json_bytes(attrs)) + 160 <= 16384
     future.clear()
     state = await refresh()
     assert state.attributes["tomorrow_valid"] is False

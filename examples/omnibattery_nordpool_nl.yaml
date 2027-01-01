@@ -49,7 +49,7 @@ template:
                 {% if s is not none and e is not none and s.tzinfo is not none and e.tzinfo is not none
                     and as_timestamp(s) == day.cursor and as_timestamp(e) == day.cursor + 900
                     and is_number(r.get('price')) and r.get('price') is not boolean %}
-                  {% set day.rows = day.rows + [dict(start=s.isoformat(), end=e.isoformat(), value=(r.price|float / 1000)|round(7))] %}
+                  {% set day.rows = day.rows + [dict(start=s.isoformat().replace('+00:00', 'Z'), end=e.isoformat().replace('+00:00', 'Z'), value=(r.price|float / 1000)|round(7))] %}
                   {% set day.cursor = day.cursor + 900 %}
                 {% else %}
                   {% set day.ok = false %}
