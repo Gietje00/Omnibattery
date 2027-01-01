@@ -70,6 +70,7 @@ class Site:
         self.status = "Opstarten"
         self.last_command = None
         self.command_time = 0.0
+        self.awaiting_power_since = None
         self.last_sample = None
         self.last_key = None
         self.listener = None
@@ -233,6 +234,7 @@ class Site:
         self.last_sample = None
         self.record = {"connected": False, "history": rec.get("history", [])}
         self.last_command = None
+        self.awaiting_power_since = None
         self.next_attempt = self.failure_count = 0
         self.ready_since = None
         self.publish_plan((), 0)
@@ -350,6 +352,7 @@ class Site:
             _LOGGER.warning("Ratio command failed (%s)", type(exc).__name__)
         else:
             self.record["owned"] = wanted
+            self.awaiting_power_since = now if wanted else None
             self.failure_count = 0
             if not wanted:
                 self.delay_until = now + 90
@@ -436,6 +439,15 @@ class Site:
             )
         ]
         running = bool(power and power > 80)
+        if running:
+            self.awaiting_power_since = None
+        # The grid meter usually picks up the car within seconds. The wallbox
+        # can still be reporting the pre-start session for a full cloud poll.
+        # Avoid applying a *second* start budget while awaiting confirmation.
+        # All live overload, stale-meter and off-grid checks still run.
+        pending = self.awaiting_power_since is not None
+        timed_out = pending and not 0 <= now - self.awaiting_power_since < 130
+        pending = pending and not timed_out
         proposal = plan(
             now,
             (rec["start"], end),
@@ -466,11 +478,16 @@ class Site:
             # We cannot command a current setpoint. Only start with enough
             # export for the full configured draw. While running, compare the
             # measured draw with the remaining export after subtracting storage.
-            wanted = net <= 0 if running else -net >= nominal * 1000
+            wanted = net <= 0 if running or pending else -net >= nominal * 1000
         checking_space = False
-        ready = self.ready(phases, snapshots, running, grid)
-        if power is None:
+        ready = self.ready(phases, snapshots, running or pending, grid)
+        pending_empty = (
+            pending and fresh(power_state, now) and power_state.state == "unknown"
+        )
+        if power is None and not pending_empty:
             ready = "Geen recente meting van de lader"
+        if timed_out:
+            ready = "Geen laadvermogen bevestigd door Ratio"
         if self.auto:
             if not fresh(switch_state, now) or switch_state.state not in ("on", "off"):
                 ready = "Geen recente status van de lader"
@@ -479,7 +496,8 @@ class Site:
                 wanted
                 and not running
                 and grid
-                and power is not None
+                and (power is not None or pending_empty)
+                and not timed_out
                 and not self.last_warning
                 and not c.offgrid_mode_enabled
                 and not c.manual_mode_enabled
@@ -491,7 +509,7 @@ class Site:
             ):
                 ready = "Controleer de lader en de uitsluiting"
                 self.demand = {}
-            if wanted and not running and not ready:
+            if wanted and not (running or pending) and not ready:
                 if self.ready_since is None:
                     self.ready_since = now
                 if now - self.ready_since < 10:
@@ -504,6 +522,8 @@ class Site:
             if complete
             else "Vertrektijd verstreken"
             if now >= end
+            else "Wacht op laadvermogen van Ratio"
+            if pending and wanted
             else "Laden"
             if running and wanted
             else "Laadblok actief"
@@ -534,6 +554,7 @@ class Site:
                 and not rec["gap"]
                 else None
             ),
+            pending_start=bool(pending and wanted and not ready),
             planned=bool(wanted),
             permitted=bool(wanted and not ready),
             slots=[
@@ -545,6 +566,10 @@ class Site:
             active = running or self.hass.states.is_state(ev["switch"], "on")
             if not checking_space:
                 await self.command(now, wanted and not ready, active)
+                if timed_out:
+                    self.delay_until = max(
+                        self.delay_until, (int(now) // QUARTER + 1) * QUARTER
+                    )
         else:
             self.status = "Schaduw · " + self.status
         if now - self.last_heartbeat >= 60:

@@ -422,3 +422,41 @@ async def test_price_publication_changes_plan_without_changing_cable():
     await site.update_ev(T + 5, (400, T + 5), snapshots)
     assert site.attrs["planned"] and site.attrs["cost_remaining"] == 0.2
     site.hass.services.async_call.assert_not_called()
+
+
+@pytest.mark.parametrize("initial", ["0", "unknown"])
+async def test_fast_meter_can_see_the_car_before_the_cloud(initial):
+    """The P1 already includes the car. A second 16 A start budget would stop a valid session."""
+    site, states, snapshots = installation()
+    states[site.ev["power"]] = state(initial)
+    for d in (0, 10):
+        await site.update_ev(T + d, (500, T + d), snapshots)
+    call = site.hass.services.async_call
+    assert call.await_count == 1 and call.await_args.args[1] == "turn_on"
+    for phase in ("l1", "l2"):
+        snapshots[phase].update(reading_a=18, base_a=18)
+    await site.update_ev(T + 15, (7860, T + 15), snapshots)
+    assert call.await_count == 1 and site.attrs["permitted"]
+    assert site.reserve_amps("l1") == 16
+    states[site.ev["power"]] = state(7360, t=T + 65)
+    states[site.ev["switch"]] = state("on", None, t=T + 65)
+    await site.update_ev(T + 65, (7860, T + 65), snapshots)
+    assert call.await_count == 1 and site.attrs["permitted"]
+    assert site.reserve_amps("l1") == 0
+
+
+@pytest.mark.parametrize("failure", ["overload", "meter", "timeout", "stale"])
+async def test_pending_start_does_not_bypass_hard_limits(failure):
+    site, states, snapshots = installation()
+    for d in (0, 10):
+        await site.update_ev(T + d, (500, T + d), snapshots)
+    now = T + (145 if failure == "timeout" else 15)
+    for entity in ("power", "plug", "switch"):
+        states[site.ev[entity]].last_reported = at(now)
+    if failure == "overload":
+        snapshots["l1"].update(reading_a=26)
+    if failure == "stale":
+        states[site.ev["power"]] = state(0, t=now - 140)
+    await site.update_ev(now, None if failure == "meter" else (500, now), snapshots)
+    call = site.hass.services.async_call
+    assert call.await_count == 2 and call.await_args.args[1] == "turn_off"
