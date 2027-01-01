@@ -1,12 +1,14 @@
 """Data update coordinator for the Marstek Venus Energy Manager integration."""
 import asyncio
 import logging
+import math
 import time
 from collections import deque
 from datetime import timedelta, datetime
 
 from homeassistant.const import CONF_HOST, CONF_NAME, CONF_PORT
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.helpers import device_registry as dr, entity_registry
 from homeassistant.util import dt as dt_util
@@ -16,6 +18,9 @@ from ..const import (
     CONF_BATTERY_VERSION,
     CONF_DC_PV_CONNECTED,
     CONF_SLAVE_ID,
+    CONF_THREE_PHASE_ENABLED,
+    MAX_SENSOR_STALE_S,
+    PHASE_CONFIG,
     DEFAULT_CHARGE_HYSTERESIS_PERCENT,
     DEFAULT_SLAVE_ID,
     DOMAIN,
@@ -475,7 +480,9 @@ class MarstekVenusDataUpdateCoordinator(DataUpdateCoordinator):
         # raising AttributeError.
         self._shadow_selects = {}
         self._entity_registry = None
-        self.rs485_user_disabled = False  # Set by RS485 switch when user explicitly disables
+        self.rs485_user_disabled = bool(battery_config.get("rs485_user_disabled", False))
+        self.rs485_transition_lock = asyncio.Lock()
+        self._release_pending = False
         self._config_entry = None  # Set after creation to allow persisting rs485_user_disabled
         # Native mode the user asked for (only with ``supports_nom_mode``). The
         # one the device is in is never restored: it is read from the device.
@@ -988,10 +995,108 @@ class MarstekVenusDataUpdateCoordinator(DataUpdateCoordinator):
         """
         self.boost_fast_poll_until = time.monotonic() + BURST_POLL_WINDOW_S
 
+    def _check_meter_before_control(self) -> None:
+        """Require current grid telemetry before granting the switch control."""
+        from ..control.phase_power_limit import normalize_current_sensor_state
+
+        grid = self.hass.states.get(self.consumption_sensor)
+        sample_time = getattr(grid, "last_reported", None) or getattr(grid, "last_updated", None)
+        try:
+            valid = (
+                grid is not None
+                and math.isfinite(float(grid.state))
+                and grid.attributes.get("unit_of_measurement") in ("W", "kW")
+                and sample_time is not None
+                and 0 <= (dt_util.utcnow() - sample_time).total_seconds() <= MAX_SENSOR_STALE_S
+            )
+        except (ValueError, TypeError):
+            valid = False
+        if not valid or self._is_shutting_down or self.reload_entry_when_reachable:
+            raise HomeAssistantError(f"{self.name}: check the grid meter and battery connection first")
+        config = self._config_entry.data
+        if config.get(CONF_THREE_PHASE_ENABLED):
+            keys = PHASE_CONFIG.get(self.phase)
+            if not keys:
+                raise HomeAssistantError(f"{self.name}: select the connected phase first")
+            sensor = config.get(keys[0])
+            limit = float(config.get(keys[1]) or 0)
+            reading = normalize_current_sensor_state(self.hass.states.get(sensor) if sensor else None)
+            if (not math.isfinite(limit) or limit <= 0 or reading.value_a is None
+                    or reading.age_s is None or abs(reading.value_a) >= limit):
+                raise HomeAssistantError(f"{self.name}: check the current and limit for {self.phase}")
+
+    async def async_set_rs485_from_user(self, enable: bool) -> None:
+        """Serialize consent per battery. Only the device switch may opt in."""
+        async with self.rs485_transition_lock:
+            if not enable:
+                async with self.lock:
+                    # An OFF command to a monitored battery is a no-op, even
+                    # when a different controller currently holds the register.
+                    if self.rs485_user_disabled and not self._release_pending:
+                        return
+                    self.set_rs485_user_disabled(True)
+                    self._release_pending = True
+                    if not await self.driver.set_rs485_control(False):
+                        raise HomeAssistantError(f"Unable to disable RS485 control for {self.name}")
+                    if await self.driver.get_rs485_control() is not False:
+                        raise HomeAssistantError(f"RS485 control could not be verified as disabled for {self.name}")
+                    self._release_pending = False
+            else:
+                await self._activate_rs485_from_user()
+        await self.async_request_refresh()
+
+    async def _activate_rs485_from_user(self) -> None:
+        """Keep automatic writes locked out until the device confirms activation."""
+        if not self.rs485_user_disabled:
+            if await self.rs485_control_enabled() is True:
+                return
+            self.set_rs485_user_disabled(True)
+        self._check_meter_before_control()
+        # A fresh TCP connection is essential on devices that otherwise ACK
+        # but ignore a change. Reconnect cannot enable control while disabled.
+        if not await self.async_reconnect_fresh():
+            raise HomeAssistantError(f"Unable to enable RS485 control for {self.name}")
+        async with self.lock:
+            self._check_meter_before_control()
+            if self.driver.on_backup_power(self.data or {}):
+                raise HomeAssistantError(f"{self.name}: battery is supplying backup power")
+            if not (0 <= self.min_soc < self.max_soc <= 100
+                    and self.effective_max_charge_power > 0 and self.effective_max_discharge_power > 0):
+                raise HomeAssistantError(f"{self.name}: check the configured battery limits")
+            try:
+                if not await self.driver.set_rs485_control(True):
+                    raise HomeAssistantError(f"Unable to enable RS485 control for {self.name}")
+                if await self.driver.get_rs485_control() is not True:
+                    raise HomeAssistantError(f"RS485 control could not be verified for {self.name}")
+                # Clear stale force/target registers before the first control cycle.
+                if not await self.driver.standby() or not await self.driver.apply_config(
+                    max_soc_pct=self.max_soc, min_soc_pct=self.min_soc,
+                    max_charge_power_w=self.effective_max_charge_power,
+                    max_discharge_power_w=self.effective_max_discharge_power,
+                ):
+                    raise HomeAssistantError(f"{self.name}: battery configuration failed")
+                self._check_meter_before_control()
+                self.set_rs485_user_disabled(False)
+                self._release_pending = False
+            finally:
+                # Covers failed ACK, lost readback, storage failure and cancellation.
+                if self.rs485_user_disabled:
+                    self._release_pending = True
+                    try:
+                        if await self.driver.set_rs485_control(False):
+                            self._release_pending = await self.driver.get_rs485_control() is not False
+                    except Exception:
+                        _LOGGER.exception("Failed to release control of %s", self.name)
+                    if self._release_pending:
+                        _LOGGER.error("%s: could not confirm release. Check the device before retrying", self.name)
+
     def set_rs485_user_disabled(self, value: bool) -> None:
         """Set rs485_user_disabled and persist the value to config entry data."""
-        self.rs485_user_disabled = value
+        # A failed persistence call must never grant control in memory.
+        if value:
+            self.rs485_user_disabled = True
         if self._config_entry is None:
+            self.rs485_user_disabled = value
             return
         new_data = dict(self._config_entry.data)
         batteries = [dict(b) for b in new_data.get("batteries", [])]
@@ -1000,8 +1105,11 @@ class MarstekVenusDataUpdateCoordinator(DataUpdateCoordinator):
                     and battery.get("slave_id", 1) == self.slave_id):
                 battery["rs485_user_disabled"] = value
                 break
+        else:
+            raise HomeAssistantError(f"{self.name}: device configuration changed, reload before switching")
         new_data["batteries"] = batteries
         self.hass.config_entries.async_update_entry(self._config_entry, data=new_data)
+        self.rs485_user_disabled = value
 
     def persist_battery_config(self, key: str, value) -> None:
         """Persist a per-battery config value to config_entry.data so it survives restarts."""
@@ -1476,7 +1584,8 @@ class MarstekVenusDataUpdateCoordinator(DataUpdateCoordinator):
         if "discharging_cutoff_capacity" in self.data:
             self.min_soc = int(self.data["discharging_cutoff_capacity"])
         for key in _sync_device_reported_limits(self):
-            await self._restore_zeroed_power_limit(key)
+            if not getattr(self, "rs485_user_disabled", False):
+                await self._restore_zeroed_power_limit(key)
         _stamp_native_daily_reset_dates(self)
 
         if updated_data:
@@ -1603,6 +1712,8 @@ class MarstekVenusDataUpdateCoordinator(DataUpdateCoordinator):
 
         success = False
         async with self.lock:
+            if getattr(self, "rs485_user_disabled", False) is True:
+                return False
             try:
                 success = await self.driver.write_control(key, value)
                 if not success:
@@ -1677,6 +1788,8 @@ class MarstekVenusDataUpdateCoordinator(DataUpdateCoordinator):
             net_power_w = int(net_power_w)
 
         async with self.lock:
+            if getattr(self, "rs485_user_disabled", False) is True:
+                return SetpointResult(ok=False, net_power_w=0, confirmed=False, failure_reason="monitor_only")
             try:
                 result = await self.driver.apply_setpoint(net_power_w, read_back=read_back)
             except Exception as e:
@@ -1724,6 +1837,8 @@ class MarstekVenusDataUpdateCoordinator(DataUpdateCoordinator):
         to avoid a deadlock.
         """
         async with self.lock:
+            if getattr(self, "rs485_user_disabled", False) is True:
+                return False
             try:
                 ok = await self.driver.set_rs485_control(enable)
             except Exception as e:
@@ -1767,6 +1882,8 @@ class MarstekVenusDataUpdateCoordinator(DataUpdateCoordinator):
         bookkeeping), matching write_control / set_rs485_control. No refresh.
         """
         async with self.lock:
+            if getattr(self, "rs485_user_disabled", False) is True:
+                return False
             try:
                 ok = await self.driver.apply_config(
                     max_soc_pct=max_soc_pct,
@@ -1797,6 +1914,8 @@ class MarstekVenusDataUpdateCoordinator(DataUpdateCoordinator):
         capabilities.hardware_soc_cutoff, so a False here means the write failed.
         """
         async with self.lock:
+            if getattr(self, "rs485_user_disabled", False) is True:
+                return False
             try:
                 ok = await self.driver.set_charge_cutoff(soc_pct)
             except Exception as e:
@@ -1818,6 +1937,8 @@ class MarstekVenusDataUpdateCoordinator(DataUpdateCoordinator):
         The autonomous mode manager confirms it on later cycles.
         """
         async with self.lock:
+            if getattr(self, "rs485_user_disabled", False) is True:
+                return OperatingModeResult(ok=False, confirmed=False, requested_mode=mode, failure_reason="monitor_only")
             try:
                 return await self.driver.apply_operating_mode(mode, read_back=False)
             except Exception as e:  # noqa: BLE001 - a failed write, like the others
@@ -1837,6 +1958,8 @@ class MarstekVenusDataUpdateCoordinator(DataUpdateCoordinator):
         about to close) and no refresh.
         """
         async with self.lock:
+            if getattr(self, "rs485_user_disabled", False) is True:
+                return False
             try:
                 return await self.driver.standby()
             except Exception as e:

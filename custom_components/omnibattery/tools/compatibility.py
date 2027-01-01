@@ -1,9 +1,9 @@
-"""Read-only contract diagnostics for OmniBattery 3.0.0 (timeline schema 1)."""
+"""Read-only contract diagnostics for OmniBattery 3.0.1 (timeline schema 1)."""
 
 import json
 from collections.abc import Mapping
 
-TESTED_VERSION = "3.0.0"
+TESTED_VERSION = "3.0.1"
 SERIES = (
     "solar_actual_kwh",
     "consumption_actual_kwh",

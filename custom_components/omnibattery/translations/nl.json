@@ -159,7 +159,7 @@
       },
       "battery_connection": {
         "title": "Batterij {battery_num} configureren — Verbinding (Marstek)",
-        "description": "Voer verbindingsgegevens en batterijmodel in voor batterij {battery_num}.",
+        "description": "Voer verbindingsgegevens en batterijmodel in voor batterij {battery_num}. Nieuwe Marstek-accu’s starten met alleen uitlezen. OmniBattery neemt de regeling pas over als je per accu de RS485-besturingsmodus aanzet.",
         "data": {
           "name": "Naam",
           "host": "IP-adres",

@@ -15,6 +15,15 @@ OmniBattery bevat de accuregeling en de optionele onderdelen Energiecentrum, kos
 5. Open **Energiecentrum en Tools → Accu’s en faseverdeling**. Controleer de voorgestelde totale capaciteit en vervolgens de bronnen voor net, huis, zonnepanelen, voorraad en prijzen. Controleer het teken van de netmeting bij afname én teruglevering. Kijk in **Accu’s en fasen** of alle apparaten online zijn.
 6. Stel het contract in volgens de volgende sectie. Bevestig de bronnen en tarieven op het tabblad **Beheer**. Start de installatieassistent en bekijk de actiestatus. Gebruik voor bestaande dashboards eerst **Dashboard en databestanden → Voorstel genereren** en daarna **Bijwerken met back-up**. Eigen dashboards behouden hun aanpassingen. De nieuwe tabbladen worden toegevoegd aan het door OmniBattery beheerde dashboard.
 
+## Een nieuwe Marstek koppelen vanaf 3.0.1
+
+Een nieuwe Marstek start met alleen uitlezen. Tijdens installatie, herstart, opnieuw verbinden en afsluiten laat OmniBattery de apparaatinstellingen ongemoeid. Eerder gekoppelde accu’s behouden hun opgeslagen keuze.
+
+1. Controleer het actuele netvermogen, de fasemetingen in ampère, de fysieke fase en de vermogens- en laadgrenzen per accu. Controleer ook de ingestelde regeling in de Marstek-app. Zorg dat er geen andere externe regelaar tegelijk opdrachten verstuurt.
+2. Open **OmniBattery Energiecentrum → Accu’s en fasen → OmniBattery-regeling per accu** op een nieuw beheerd dashboard. Of open via **Instellingen → Apparaten en diensten → Omnibattery** de betreffende accu en kies **RS485-besturingsmodus**. De naam geldt ook bij een netwerkkabel.
+3. Zolang de schakelaar uit staat, leest OmniBattery alleen mee. Zet de schakelaar pas aan wanneer die accu door OmniBattery mag worden geregeld. Bij inschakelen controleert de integratie de metingen en vraagt de accu om bevestiging. Daarna worden de ingestelde limieten toegepast. Controleer de terugmelding en het werkelijke vermogen per accu.
+4. Met **Uit** geeft OmniBattery de besturing vrij. Controleer de gekozen modus in de Marstek-app. Bij een onbevestigde vrijgave blijft OmniBattery geblokkeerd en kan de schakelaar een onbekende status tonen. Controleer in dat geval de verbinding en de accu zelf. De algemene handmatige modus pauzeert de automatische regeling en heeft een andere functie.
+
 ## Overstappen van de losse OmniBattery Tools
 
 1. Maak een volledige Home Assistant-back-up en bewaar die buiten het systeem. Maak ook via de oude Tools een archiefback-up. Wacht tot lopende onderhoudstaken klaar zijn. Laat de losse integratie en alle gegevens staan.

@@ -161,7 +161,7 @@
       },
       "battery_connection": {
         "title": "Configure battery {battery_num} — Connection (Marstek)",
-        "description": "Enter connection details and battery model for battery {battery_num}.",
+        "description": "Enter connection details and battery model for battery {battery_num}. New devices start in monitoring mode. Enable RS485 Control Mode on each battery when you want OmniBattery to take control.",
         "data": {
           "name": "Name",
           "host": "IP Address",

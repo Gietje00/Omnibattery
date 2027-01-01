@@ -266,77 +266,46 @@ class MarstekVenusSwitch(CoordinatorEntity, SwitchEntity):
     @property
     def is_on(self):
         """Return the state of the switch."""
-        if self.coordinator.data is None:
+        if self.definition["key"] == KEY_RS485_CONTROL_MODE:
+            if self.coordinator._release_pending:
+                return None
+            if self.coordinator.rs485_user_disabled:
+                return False
+        value = (self.coordinator.data or {}).get(self.definition["key"])
+        return None if value is None else value == self._command_on
+
+    @property
+    def extra_state_attributes(self):
+        """Show device readback separately from permission for automatic control."""
+        if self.definition["key"] != KEY_RS485_CONTROL_MODE:
             return None
-        value = self.coordinator.data.get(self.definition["key"])
-        if value is None:
-            return None
-        # Check if the value matches command_on (switch is on)
-        return value == self._command_on
+        raw = (self.coordinator.data or {}).get(self.definition["key"])
+        return {
+            "monitor_only": self.coordinator.rs485_user_disabled,
+            "release_unconfirmed": self.coordinator._release_pending,
+            "external_control_register": None if raw is None else raw == self._command_on,
+        }
+
+    async def _set_switch(self, enable: bool) -> None:
+        if self.definition["key"] == KEY_RS485_CONTROL_MODE:
+            try:
+                await self.coordinator.async_set_rs485_from_user(enable)
+            finally:
+                if self.hass is not None:
+                    self.async_write_ha_state()
+            return
+        if not await self.coordinator.write_control(
+            self.definition["key"], self._command_on if enable else self._command_off, do_refresh=True
+        ):
+            raise HomeAssistantError(f"Unable to update {self.definition['key']} for {self.coordinator.name}")
 
     async def async_turn_on(self, **kwargs) -> None:
         """Turn the switch on."""
-        if self.definition["key"] == KEY_RS485_CONTROL_MODE:
-            was_off = self.is_on is False
-            self.coordinator.set_rs485_user_disabled(False)
-
-            if was_off:
-                # Venus v3 can acknowledge 0x55AA on an existing TCP session yet
-                # retain 0x55BB until that session is replaced (issue #92). A
-                # reconnect is therefore part of the OFF -> ON transition, not a
-                # recovery reserved for the automatic control path.
-                _LOGGER.info(
-                    "%s: RS485 control enabled by user; reconnecting with a fresh connection",
-                    self.coordinator.name,
-                )
-                success = await self.coordinator.async_reconnect_fresh()
-            else:
-                success = await self.coordinator.set_rs485_control(True)
-
-            if not success:
-                raise HomeAssistantError(
-                    f"Unable to enable RS485 control for {self.coordinator.name}"
-                )
-
-            # Do not optimistically report ON: the BMS may ACK the write while
-            # leaving the control register disabled. This readback is deliberately
-            # after the fresh connection, which is the sequence that makes v3
-            # firmware apply the command reliably.
-            if await self.coordinator.rs485_control_enabled() is not True:
-                raise HomeAssistantError(
-                    f"RS485 control could not be verified for {self.coordinator.name}"
-                )
-
-            await self.coordinator.async_request_refresh()
-            return
-
-        await self.coordinator.write_control(self.definition["key"], self._command_on, do_refresh=True)
+        await self._set_switch(True)
 
     async def async_turn_off(self, **kwargs) -> None:
         """Turn the switch off."""
-        if self.definition["key"] == KEY_RS485_CONTROL_MODE:
-            self.coordinator.set_rs485_user_disabled(True)
-
-            success = await self.coordinator.set_rs485_control(False)
-            if not success:
-                raise HomeAssistantError(
-                    f"Unable to disable RS485 control for {self.coordinator.name}"
-                )
-
-            # Keep the preference even when confirmation fails: it prevents a
-            # concurrent or later reconnect from re-enabling external control
-            # against the user's request. Surface the failed verification to HA
-            # rather than leaving the entity optimistically OFF.
-            if await self.coordinator.rs485_control_enabled() is not False:
-                raise HomeAssistantError(
-                    f"RS485 control could not be verified as disabled for "
-                    f"{self.coordinator.name}"
-                )
-
-            await self.coordinator.async_request_refresh()
-            return
-
-        await self.coordinator.write_control(self.definition["key"], self._command_off, do_refresh=True)
+        await self._set_switch(False)
 
     @property
     def device_info(self):

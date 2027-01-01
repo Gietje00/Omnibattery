@@ -60,3 +60,14 @@ class BootstrapTests(unittest.TestCase):
             path.write_text("local")
             create_file(t)
             self.assertEqual(path.read_text(), "local")
+
+    def test_existing_switches_only_no_group_toggle(self):
+        with tempfile.TemporaryDirectory() as t:
+            rows = [{"entity": f"switch.test_{i}", "name": f"Battery {i}"} for i in range(4)]
+            path = create_file(t, rows)
+            view = next(v for v in json.loads(path.read_text())["views"] if v["path"] == "omni-accus")
+            card = view["sections"][1]["cards"][-1]
+            self.assertEqual(card["entities"], rows)
+            self.assertFalse(card["show_header_toggle"])
+            create_file(t)
+            self.assertEqual(view, next(v for v in json.loads(path.read_text())["views"] if v["path"] == "omni-accus"))

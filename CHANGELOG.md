@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.0.1] - 2027-01-01
+
+- Nieuwe Marstek-accu’s starten met alleen uitlezen. Herstarten, opnieuw verbinden en afsluiten geven geen stuurcommando’s zolang de regeling uit staat.
+- De bestaande RS485-schakelaar controleert de metingen en de bevestiging van de accu. Bij mislukte activering blijft de toestemming voor automatisch regelen uit.
+- Nieuwe beheerde dashboards tonen de bestaande schakelaars per accu op **Accu’s en fasen**.
+
 ## [3.0.0] - 2027-01-01
 
 - Eén HACS-installatie en één configuratie voor de accuregeling en het optionele energiecentrum. Bestaande installaties activeren dit via **Energiecentrum en Tools**. Volg [de overstapgids](INSTALLATIE-NL.md).

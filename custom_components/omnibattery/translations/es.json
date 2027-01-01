@@ -159,7 +159,7 @@
       },
       "battery_connection": {
         "title": "Configurar batería {battery_num} — Conexión (Marstek)",
-        "description": "Introduce los datos de conexión y el modelo de la batería {battery_num}.",
+        "description": "Introduce los datos de conexión y el modelo de la batería {battery_num}. Las baterías nuevas empiezan en modo de solo lectura. Activa el control RS485 en cada batería para que OmniBattery la gestione.",
         "data": {
           "name": "Nombre",
           "host": "Dirección IP",

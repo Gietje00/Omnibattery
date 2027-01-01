@@ -12880,7 +12880,9 @@ async def _async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, opened: li
             # device-set values on every restart and re-arm the full-charge
             # taper/hysteresis machinery. The device is the source of truth and
             # the coordinator syncs soc_set/min_soc back from the poll.
-            if _device_owns_initial_config(coordinator.brand):
+            if coordinator.rs485_user_disabled:
+                _LOGGER.info("Monitor only for %s, leaving device settings untouched", coordinator.name)
+            elif _device_owns_initial_config(coordinator.brand):
                 _LOGGER.info("Skipping initial SOC config write for %s (registerless driver; device flash holds the user values)",
                            battery_config[CONF_NAME])
             else:
@@ -13439,6 +13441,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         _LOGGER.info("Shutting down integration - stopping all battery operations")
         for coordinator in coordinators:
             try:
+                # This connection is for telemetry only. Even a zero setpoint
+                # or a release command would change the device owner's state.
+                if getattr(coordinator, "rs485_user_disabled", False) is True:
+                    continue
                 # Skip shutdown writes if device was unreachable to avoid blocking
                 # on TCP connection timeout (~10s per register write attempt)
                 # (a battery with a native mode is switched through its own entity,

@@ -373,6 +373,10 @@ class _MarstekSetup(DriverSetup):
     ) -> None:
         from .marstek import MarstekModbusDriver
 
+        # New devices are telemetry-only until the user opts in on *that*
+        # device. Never reset a saved choice when editing an existing system.
+        if ctx.kind is FlowKind.CONFIG or (ctx.kind is FlowKind.OPTIONS and not ctx.battery):
+            merged["rs485_user_disabled"] = True
         merged[CONF_DC_PV_CONNECTED] = saved_dc_pv_connected(MarstekModbusDriver, merged, user_input)
         merged[CONF_FULL_CHARGE_VOLTAGE_TAPER_ENABLED] = user_input.get(
             CONF_FULL_CHARGE_VOLTAGE_TAPER_ENABLED, DEFAULT_FULL_CHARGE_VOLTAGE_TAPER_ENABLED

@@ -15,6 +15,7 @@
   "name": "Venus 1",
   "port": 502,
   "rs485_gateway": false,
+  "rs485_user_disabled": true,
   "serial_port": "",
   "slave_id": 1,
   "track_mac": false

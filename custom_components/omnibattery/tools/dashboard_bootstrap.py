@@ -14,12 +14,19 @@ def managed_path(root):
     return Path(root) / "omnibattery" / "dashboards" / "managed.json"
 
 
-def create_file(root):
+def create_file(root, controls=()):
+    """Expose the actual per-device switches only on a fresh managed dashboard."""
     path = managed_path(root)
     if not path.exists():
-        atomic(
-            path, json.dumps(default_dashboard(), ensure_ascii=False, indent=2).encode()
-        )
+        cfg = default_dashboard()
+        if controls:
+            for view in cfg["views"]:
+                if view.get("path") == "omni-accus":
+                    view["sections"][1]["cards"].append({
+                        "type": "entities", "title": "OmniBattery-regeling per accu",
+                        "show_header_toggle": False, "entities": list(controls),
+                    })
+        atomic(path, json.dumps(cfg, ensure_ascii=False, indent=2).encode())
     return path
 
 
@@ -36,7 +43,21 @@ async def ensure_dashboard(hass):
     if frontend.async_panel_exists(hass, PATH):
         raise RuntimeError("Dashboardpad is al in gebruik; niets overschreven.")
     root = Path(hass.config.path())
-    path = await hass.async_add_executor_job(create_file, root)
+    from homeassistant.helpers import entity_registry as er
+
+    # Resolve the current IDs, including entities renamed by their owner.
+    registry = er.async_get(hass)
+    controls = []
+    for entry in hass.config_entries.async_entries("omnibattery"):
+        for unit in hass.data.get("omnibattery", {}).get(entry.entry_id, {}).get("coordinators", ()):
+            if not unit.capabilities.has_rs485_control:
+                continue
+            entity_id = registry.async_get_entity_id(
+                "switch", "omnibattery", f"{unit.device_key}_rs485_control_mode"
+            )
+            if entity_id and not registry.async_get(entity_id).disabled_by:
+                controls.append({"entity": entity_id, "name": unit.name})
+    path = await hass.async_add_executor_job(create_file, root, controls)
     conf = {
         "title": "OmniBattery Energiecentrum",
         "icon": "mdi:home-battery",

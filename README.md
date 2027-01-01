@@ -4,6 +4,7 @@
 
 Deze versie van Gietje00 combineert OmniBattery en OmniBattery Tools. Eén HACS-download bevat de accuregeling, het energiecentrum, kostenarchief, onderhoud, noodbedrijf, contractprofielen en optionele sturing van een Ratio-laadpaal. De nieuwe functies worden pas actief na configuratie. De koppelingen met externe apparatuur en tarieven blijven afzonderlijk nodig.
 
+- **Veilige eerste start vanaf 3.0.1** — nieuwe Marstek-accu’s worden alleen uitgelezen. Schakel de RS485-besturingsmodus per accu in wanneer je de regeling wilt overdragen. Bestaande installaties behouden hun keuze.
 - **Nieuwe installatie** — voeg na installatie je accu’s toe en open **Omnibattery → Configureren → Energiecentrum en Tools**.
 - **Bestaande installatie** — maak eerst een volledige back-up. Laat de losse Tools staan en volg de [overstapgids](https://github.com/Gietje00/Omnibattery/blob/main/INSTALLATIE-NL.md#overstappen-van-de-losse-omnibattery-tools). Controleer de YAML en herstart Home Assistant na de overstap.
 - **Laadpaal** — gebruik eerst de schaduwmodus. Automatische bediening vraagt expliciete bevestiging, actuele fasegegevens en onafhankelijke lokale beveiliging.
