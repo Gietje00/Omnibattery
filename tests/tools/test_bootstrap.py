@@ -71,3 +71,14 @@ class BootstrapTests(unittest.TestCase):
             self.assertFalse(card["show_header_toggle"])
             create_file(t)
             self.assertEqual(view, next(v for v in json.loads(path.read_text())["views"] if v["path"] == "omni-accus"))
+
+    def test_price_controls_only_when_available(self):
+        view = next(v for v in default_dashboard()["views"] if v["path"] == "instellingen")
+        controls = next(c for s in view["sections"] for c in s["cards"] if c.get("title") == "OmniBattery")
+        rows = [r for r in controls["entities"] if isinstance(r, dict)]
+        self.assertEqual(len(rows), 2)
+        for r in rows:
+            self.assertEqual(r["type"], "conditional")
+            self.assertEqual(r["conditions"][0]["entity"], r["row"]["entity"])
+        self.assertEqual(rows[0]["conditions"][0]["state"], ["on", "off"])
+        self.assertEqual(rows[1]["conditions"][0]["above"], 0)

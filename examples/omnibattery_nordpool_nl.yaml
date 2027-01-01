@@ -1,0 +1,81 @@
+# Optioneel HA-package. Gebruik alleen met Nord Pool NL in EUR en lokale tijd in Nederland.
+# Pas de entiteit hieronder aan als de standaardnaam van de prijssensor is gewijzigd.
+# Beursprijzen zonder belasting en zonder leveranciersopslag. Geen aansturing.
+template:
+  - triggers:
+      - trigger: homeassistant
+        event: start
+      - trigger: event
+        event_type: event_template_reloaded
+      - trigger: time_pattern
+        minutes: "/15"
+        seconds: 15
+    actions:
+      - variables:
+          bron: sensor.nord_pool_nl_huidige_prijs
+          startdag: "{{ today_at('00:00').date().isoformat() }}"
+      - variables:
+          koppeling: "{{ config_entry_id(bron) }}"
+      - if: "{{ koppeling and state_attr(bron, 'unit_of_measurement') in ['EUR/kWh', '€/kWh'] }}"
+        then:
+          - action: nordpool.get_prices_for_date
+            data:
+              config_entry: "{{ koppeling }}"
+              date: "{{ startdag }}"
+              areas: [NL]
+              currency: EUR
+            response_variable: vandaag
+            continue_on_error: true
+          - if: "{{ now().hour >= 13 }}"
+            then:
+              - action: nordpool.get_prices_for_date
+                data:
+                  config_entry: "{{ koppeling }}"
+                  date: "{{ (now().date() + timedelta(days=1)).isoformat() }}"
+                  areas: [NL]
+                  currency: EUR
+                response_variable: morgen
+                continue_on_error: true
+      - variables:
+          dagen: >-
+            {% set result = namespace(days=[]) %}
+            {% for data in [vandaag|default({}), morgen|default({})] %}
+              {% set lo = as_timestamp(today_at('00:00') + timedelta(days=loop.index0)) %}
+              {% set hi = as_timestamp(today_at('00:00') + timedelta(days=loop.index)) %}
+              {% set day = namespace(ok=true, cursor=lo, rows=[]) %}
+              {% for r in ((data.get('NL') or []) if data is mapping else []) %}
+                {% set s = as_datetime(r.get('start'), none) if r is mapping else none %}
+                {% set e = as_datetime(r.get('end'), none) if r is mapping else none %}
+                {% if s is not none and e is not none and s.tzinfo is not none and e.tzinfo is not none
+                    and as_timestamp(s) == day.cursor and as_timestamp(e) == day.cursor + 900
+                    and is_number(r.get('price')) and r.get('price') is not boolean %}
+                  {% set day.rows = day.rows + [dict(start=s.isoformat(), end=e.isoformat(), value=(r.price|float / 1000)|round(7))] %}
+                  {% set day.cursor = day.cursor + 900 %}
+                {% else %}
+                  {% set day.ok = false %}
+                {% endif %}
+              {% endfor %}
+              {% set result.days = result.days + [day.rows if day.ok and day.cursor == hi else []] %}
+            {% endfor %}
+            {{ result.days }}
+      - variables:
+          prijs: >-
+            {% set ts = as_timestamp(now()) %}
+            {% set ns = namespace(value=none) %}
+            {% for r in dagen[0] if as_timestamp(r.start) <= ts < as_timestamp(r.end) %}
+              {% set ns.value = r.value %}
+            {% endfor %}
+            {{ ns.value }}
+    sensor:
+      - name: OmniBattery Nord Pool NL
+        unique_id: omnibattery_nordpool_nl_spot_v1
+        default_entity_id: sensor.omnibattery_nord_pool_nl
+        unit_of_measurement: EUR/kWh
+        icon: mdi:chart-timeline-variant
+        availability: "{{ is_number(prijs) }}"
+        state: "{{ prijs }}"
+        attributes:
+          raw_today: "{{ dagen[0] }}"
+          raw_tomorrow: "{{ dagen[1] }}"
+          tomorrow_valid: "{{ dagen[1] | length > 0 }}"
+          price_in_cents: "{{ false }}"

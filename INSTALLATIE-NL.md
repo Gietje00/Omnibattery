@@ -43,6 +43,13 @@ Bij eigen YAML, dubbele archiefmappen of afwijkende koppelingen kan de assistent
 - Selecteer bij de dynamische prijsinstellingen van OmniBattery `sensor.omnibattery_inkoopprijs` en `sensor.omnibattery_terugleverprijs`. Vergelijk meerdere kwartieren met de leveranciersapp. Controleer bij een wissel ook de eerstvolgende geplande laadblokken. De auto kan dezelfde inkoopcurve gebruiken.
 - Koppel een actuele PV-productiemeter en zo mogelijk een prognose. De optionele schatting via Open-Meteo gebruikt na activering de ingestelde locatie en het ingevoerde piekvermogen. Controleer de opbrengst op bewolkte én zonnige dagen.
 
+### Nederlandse beursprijzen via de ingebouwde Nord Pool-integratie
+
+1. Stel Nord Pool in voor Nederland en EUR. Controleer de huidige prijs en de tijdzone Europe/Amsterdam. Download [het optionele package voor Nederland](examples/omnibattery_nordpool_nl.yaml) en controleer de entiteitsnaam bij `bron`.
+2. Plaats het bestand als nieuw bestand in `/config/packages/` bij de hierboven beschreven package-indeling. Controleer de configuratie en herlaad de sjabloonentiteiten. Controleer dat `sensor.omnibattery_nord_pool_nl` dezelfde actuele beursprijs toont als Nord Pool.
+3. Kies die nieuwe sensor als **prijsbron** onder **Beheer**. Hij zet EUR/MWh om naar EUR/kWh en levert volledige dagen van 92, 96 of 100 kwartieren. Vanaf 13 uur vraagt hij ook de volgende dag op. Ontbrekende kwartieren worden niet opgevuld.
+4. Laat de contractbevestiging uit tot de prijsperiode, belasting, btw, opslag en terugleververgoeding zijn gecontroleerd. De beursprijs bevat geen toeslagen. Bij een uurcontract of een andere tariefformule is eerst een passende omzetting nodig.
+
 ## Meerdere accu’s op drie fasen
 
 Bij vier accu’s van elk 5,12 kWh is de nominale capaciteit samen 20,48 kWh. De werkelijk bruikbare energie hangt af van laadgrenzen en verliezen. Controleer de waarde per apparaat.

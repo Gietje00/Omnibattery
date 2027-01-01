@@ -425,11 +425,23 @@ def default_dashboard():
             "besparing_accu",
         )
     ]
+    # These two entities are only registered for particular price modes.
+    # Keep the rows reactive when a user configures prices after onboarding.
+    discharge = "switch.omnibattery_price_discharge_control"
+    efficiency = "number.omnibattery_round_trip_efficiency"
     controls = [
         "switch.omnibattery_predictive_charging",
-        "switch.omnibattery_price_discharge_control",
+        {
+            "type": "conditional",
+            "conditions": [{"condition": "state", "entity": discharge, "state": ["on", "off"]}],
+            "row": {"entity": discharge},
+        },
         "number.omnibattery_predictive_safety_margin_pct",
-        "number.omnibattery_round_trip_efficiency",
+        {
+            "type": "conditional",
+            "conditions": [{"condition": "numeric_state", "entity": efficiency, "above": 0}],
+            "row": {"entity": efficiency},
+        },
     ]
     return refine_v3(
         {
