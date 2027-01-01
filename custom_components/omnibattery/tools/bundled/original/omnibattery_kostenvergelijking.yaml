@@ -1,0 +1,723 @@
+# Plaats in /config/packages/omnibattery_kostenvergelijking.yaml
+# Alleen registratie; geen aansturing, geen wijziging van bestaande helpers.
+# Voorraadcorrectie: vaste referentie 0,35 EUR per opgeslagen kWh; geen marktwaardering.
+# P1 positief = afname; PV en huisverbruik positief; W en kW worden herkend.
+template:
+- triggers:
+  - trigger: time_pattern
+    seconds: /30
+  - trigger: homeassistant
+    event: start
+  sensor:
+  - name: OmniBattery kosten logboek
+    unique_id: omni_fin_logboek_v1
+    default_entity_id: sensor.omnibattery_kosten_logboek
+    device_class: timestamp
+    state: |-
+      {{ now().isoformat() }}
+    attributes:
+      ledger: |-
+        {# Kostenlogboek: 30s linksintegratie; bedragen EUR, vermogen kW. #}
+        {% set old = this.attributes.get('ledger', {}) if this is defined and this.attributes is defined else {} %}
+        {% if old is not mapping %}{% set old = {} %}{% endif %}
+        {% set t = as_timestamp(now()) %}
+        {% set dt = t - (old.get('ts', t) | float(t)) %}
+        {% set ids = ['sensor.p1_meter_vermogen','sensor.omnibattery_home_consumption','sensor.kwh_meter_productievermogen'] %}
+        {% set buy = states('sensor.omnibattery_inkoopprijs') %}
+        {% set sell = states('sensor.omnibattery_terugleverprijs') %}
+        {% set stock_id = 'sensor.omnibattery_system_stored_energy' %}
+        {% set stock_raw = states(stock_id) %}
+        {% set stock_unit = state_attr(stock_id,'unit_of_measurement') %}
+        {% set ref = 0.35 %}
+        {% set ns = namespace(valid=is_number(buy) and is_number(sell), powers=[], bad=[], buckets={}) %}
+        {% for e in ids %}
+          {% set v = states(e) %}
+          {% set u = state_attr(e,'unit_of_measurement') %}
+          {% if is_number(v) and u in ['W','kW'] %}
+            {% set ns.powers = ns.powers + [v|float / (1000 if u == 'W' else 1)] %}
+          {% else %}
+            {% set ns.valid = false %}
+            {% set ns.bad = ns.bad + [e] %}
+            {% set ns.powers = ns.powers + [0] %}
+          {% endif %}
+        {% endfor %}
+        {% if not is_number(buy) %}{% set ns.bad = ns.bad + ['sensor.omnibattery_inkoopprijs'] %}{% endif %}
+        {% if not is_number(sell) %}{% set ns.bad = ns.bad + ['sensor.omnibattery_terugleverprijs'] %}{% endif %}
+        {% if state_attr('sensor.omnibattery_inkoopprijs','unit_of_measurement') not in ['€/kWh','EUR/kWh'] or state_attr('sensor.omnibattery_terugleverprijs','unit_of_measurement') not in ['€/kWh','EUR/kWh'] %}
+          {% set ns.valid = false %}{% set ns.bad = ns.bad + ['tariefeenheid'] %}
+        {% endif %}
+        {% set grid = ns.powers[0] %}
+        {% set load = ns.powers[1] %}
+        {% set pv = ns.powers[2] %}
+        {% if load < 0 or pv < 0 %}{% set ns.valid = false %}{% set ns.bad = ns.bad + ['negatief huisverbruik of zonnevermogen'] %}{% endif %}
+        {% set no_bat = load - pv %}
+        {% set b = buy|float(0) %}{% set s = sell|float(0) %}
+        {% set actual_import = [grid,0]|max %}{% set actual_export = [-grid,0]|max %}
+        {% set no_import = [no_bat,0]|max %}{% set no_export = [-no_bat,0]|max %}
+        {% set rates = [actual_import*b,actual_export*s,no_import*b,no_export*s,([actual_import-no_import,0]|max)*b,([no_import-actual_import,0]|max)*b,([no_export-actual_export,0]|max)*s,([actual_export-no_export,0]|max)*s] %}
+        {% set stock_ok = is_number(stock_raw) and stock_unit in ['Wh','kWh'] and stock_raw|float(0) >= 0 %}
+        {% set stock = stock_raw|float(0) / (1000 if stock_unit == 'Wh' else 1) %}
+        {% set previous_rates = old.get('rates',[]) %}
+        {% set continuous = 0 < dt <= 75 and not (trigger is defined and trigger.platform == 'homeassistant') %}
+        {% set good = continuous and ns.valid and old.get('valid',false) and previous_rates|length == 8 %}
+        {% set stock_good = good and stock_ok and old.get('stock_ok',false) %}
+        {% set delta_stock = (stock - old.get('stock',stock)|float(stock)) * (old.get('ref',ref)|float(ref)) if stock_good else 0 %}
+        {% set keys = {'vandaag':now().strftime('%Y-%m-%d'), 'week':now().strftime('%G-W%V'), 'maand':now().strftime('%Y-%m'), 'jaar':now().strftime('%Y'), 'totaal':'all'} %}
+        {% set midnight = as_timestamp(today_at('00:00')) %}
+        {% for period, key in keys.items() %}
+          {% set prev = old.get('buckets',{}).get(period,{}) %}
+          {% set same = prev.get('key') == key %}
+          {% set amounts = prev.get('amounts',[0,0,0,0,0,0,0,0,0]) if same else [0,0,0,0,0,0,0,0,0] %}
+          {% set elapsed = [dt,0]|max if same or period == 'totaal' else [[dt,0]|max,[t-midnight,0]|max]|min %}
+          {% set frac = elapsed/dt if dt > 0 else 0 %}
+          {% set inc = namespace(values=[]) %}
+          {% for i in range(4) %}
+            {% set inc.values = inc.values + [((amounts[i]|float(0)) + (previous_rates[i]*elapsed/3600 if good else 0))|round(8)] %}
+          {% endfor %}
+          {% set inc.values = inc.values + [(amounts[4]|float(0) + delta_stock*frac)|round(8)] %}
+          {% for i in range(4,8) %}
+            {% set inc.values = inc.values + [((amounts[i+1]|float(0)) + (previous_rates[i]*elapsed/3600 if good else 0))|round(8)] %}
+          {% endfor %}
+          {% set row = {'key':key,'amounts':inc.values,'measured_s':((prev.get('measured_s',0) if same else 0) + (elapsed if good else 0))|round(1),'missing_s':((prev.get('missing_s',0) if same else 0) + (0 if good else elapsed))|round(1),'stock_missing_s':((prev.get('stock_missing_s',0) if same else 0) + (elapsed if good and not stock_good else 0))|round(1)} %}
+          {% set ns.buckets = dict(ns.buckets.items()|list + [(period,row)]) %}
+        {% endfor %}
+        {{ {'ts':t,'first':old.get('first',now().isoformat()),'rates':rates,'valid':ns.valid,'stock_ok':stock_ok,'stock':stock,'ref':ref,'grid_kw':grid,'load_kw':load,'pv_kw':pv,'without_kw':no_bat,'bad':ns.bad,'buckets':ns.buckets} }}
+- sensor:
+  - name: OmniBattery kosten met accu vandaag
+    unique_id: omni_fin_met_vandaag_v1
+    default_entity_id: sensor.omnibattery_kosten_met_vandaag
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('vandaag',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[0]-a[1])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('vandaag',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+  - name: OmniBattery kosten zonder accu vandaag
+    unique_id: omni_fin_zonder_vandaag_v1
+    default_entity_id: sensor.omnibattery_kosten_zonder_vandaag
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('vandaag',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[2]-a[3])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('vandaag',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+  - name: OmniBattery kosten besparing vandaag
+    unique_id: omni_fin_besparing_vandaag_v1
+    default_entity_id: sensor.omnibattery_kosten_besparing_vandaag
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('vandaag',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[2]-a[3]-a[0]+a[1])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('vandaag',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+  - name: OmniBattery kosten voorraadcorrectie vandaag
+    unique_id: omni_fin_correctie_vandaag_v1
+    default_entity_id: sensor.omnibattery_kosten_correctie_vandaag
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('vandaag',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[4])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('vandaag',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+  - name: OmniBattery kosten gecorrigeerde besparing vandaag
+    unique_id: omni_fin_gecorrigeerd_vandaag_v1
+    default_entity_id: sensor.omnibattery_kosten_gecorrigeerd_vandaag
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('vandaag',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[2]-a[3]-a[0]+a[1]+a[4])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('vandaag',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+  - name: OmniBattery kosten netinkoop met accu vandaag
+    unique_id: omni_fin_inkoop_vandaag_v1
+    default_entity_id: sensor.omnibattery_kosten_inkoop_vandaag
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('vandaag',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[0])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('vandaag',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+  - name: OmniBattery kosten terugleveropbrengst met accu vandaag
+    unique_id: omni_fin_teruglever_vandaag_v1
+    default_entity_id: sensor.omnibattery_kosten_teruglever_vandaag
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('vandaag',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[1])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('vandaag',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+  - name: OmniBattery kosten netinkoop zonder accu vandaag
+    unique_id: omni_fin_inkoop_zonder_vandaag_v1
+    default_entity_id: sensor.omnibattery_kosten_inkoop_zonder_vandaag
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('vandaag',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[2])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('vandaag',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+  - name: OmniBattery kosten terugleveropbrengst zonder accu vandaag
+    unique_id: omni_fin_teruglever_zonder_vandaag_v1
+    default_entity_id: sensor.omnibattery_kosten_teruglever_zonder_vandaag
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('vandaag',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[3])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('vandaag',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+  - name: OmniBattery kosten extra netinkoop door accu vandaag
+    unique_id: omni_fin_extra_inkoop_vandaag_v1
+    default_entity_id: sensor.omnibattery_kosten_extra_inkoop_vandaag
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('vandaag',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[5])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('vandaag',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+  - name: OmniBattery kosten vermeden inkoop door accu vandaag
+    unique_id: omni_fin_vermeden_inkoop_vandaag_v1
+    default_entity_id: sensor.omnibattery_kosten_vermeden_inkoop_vandaag
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('vandaag',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[6])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('vandaag',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+  - name: OmniBattery kosten gemiste terugleververgoeding vandaag
+    unique_id: omni_fin_gemiste_teruglever_vandaag_v1
+    default_entity_id: sensor.omnibattery_kosten_gemiste_teruglever_vandaag
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('vandaag',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[7])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('vandaag',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+  - name: OmniBattery kosten extra terugleververgoeding vandaag
+    unique_id: omni_fin_extra_teruglever_vandaag_v1
+    default_entity_id: sensor.omnibattery_kosten_extra_teruglever_vandaag
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('vandaag',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[8])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('vandaag',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+  - name: OmniBattery kosten met accu week
+    unique_id: omni_fin_met_week_v1
+    default_entity_id: sensor.omnibattery_kosten_met_week
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('week',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[0]-a[1])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('week',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+  - name: OmniBattery kosten zonder accu week
+    unique_id: omni_fin_zonder_week_v1
+    default_entity_id: sensor.omnibattery_kosten_zonder_week
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('week',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[2]-a[3])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('week',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+  - name: OmniBattery kosten besparing week
+    unique_id: omni_fin_besparing_week_v1
+    default_entity_id: sensor.omnibattery_kosten_besparing_week
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('week',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[2]-a[3]-a[0]+a[1])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('week',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+  - name: OmniBattery kosten voorraadcorrectie week
+    unique_id: omni_fin_correctie_week_v1
+    default_entity_id: sensor.omnibattery_kosten_correctie_week
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('week',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[4])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('week',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+  - name: OmniBattery kosten gecorrigeerde besparing week
+    unique_id: omni_fin_gecorrigeerd_week_v1
+    default_entity_id: sensor.omnibattery_kosten_gecorrigeerd_week
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('week',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[2]-a[3]-a[0]+a[1]+a[4])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('week',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+  - name: OmniBattery kosten met accu maand
+    unique_id: omni_fin_met_maand_v1
+    default_entity_id: sensor.omnibattery_kosten_met_maand
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('maand',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[0]-a[1])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('maand',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+  - name: OmniBattery kosten zonder accu maand
+    unique_id: omni_fin_zonder_maand_v1
+    default_entity_id: sensor.omnibattery_kosten_zonder_maand
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('maand',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[2]-a[3])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('maand',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+  - name: OmniBattery kosten besparing maand
+    unique_id: omni_fin_besparing_maand_v1
+    default_entity_id: sensor.omnibattery_kosten_besparing_maand
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('maand',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[2]-a[3]-a[0]+a[1])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('maand',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+  - name: OmniBattery kosten voorraadcorrectie maand
+    unique_id: omni_fin_correctie_maand_v1
+    default_entity_id: sensor.omnibattery_kosten_correctie_maand
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('maand',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[4])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('maand',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+  - name: OmniBattery kosten gecorrigeerde besparing maand
+    unique_id: omni_fin_gecorrigeerd_maand_v1
+    default_entity_id: sensor.omnibattery_kosten_gecorrigeerd_maand
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('maand',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[2]-a[3]-a[0]+a[1]+a[4])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('maand',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+  - name: OmniBattery kosten met accu jaar
+    unique_id: omni_fin_met_jaar_v1
+    default_entity_id: sensor.omnibattery_kosten_met_jaar
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('jaar',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[0]-a[1])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('jaar',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+  - name: OmniBattery kosten zonder accu jaar
+    unique_id: omni_fin_zonder_jaar_v1
+    default_entity_id: sensor.omnibattery_kosten_zonder_jaar
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('jaar',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[2]-a[3])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('jaar',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+  - name: OmniBattery kosten besparing jaar
+    unique_id: omni_fin_besparing_jaar_v1
+    default_entity_id: sensor.omnibattery_kosten_besparing_jaar
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('jaar',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[2]-a[3]-a[0]+a[1])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('jaar',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+  - name: OmniBattery kosten voorraadcorrectie jaar
+    unique_id: omni_fin_correctie_jaar_v1
+    default_entity_id: sensor.omnibattery_kosten_correctie_jaar
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('jaar',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[4])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('jaar',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+  - name: OmniBattery kosten gecorrigeerde besparing jaar
+    unique_id: omni_fin_gecorrigeerd_jaar_v1
+    default_entity_id: sensor.omnibattery_kosten_gecorrigeerd_jaar
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('jaar',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[2]-a[3]-a[0]+a[1]+a[4])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('jaar',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+  - name: OmniBattery kosten met accu totaal
+    unique_id: omni_fin_met_totaal_v1
+    default_entity_id: sensor.omnibattery_kosten_met_totaal
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('totaal',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[0]-a[1])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('totaal',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+    state_class: total
+  - name: OmniBattery kosten zonder accu totaal
+    unique_id: omni_fin_zonder_totaal_v1
+    default_entity_id: sensor.omnibattery_kosten_zonder_totaal
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('totaal',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[2]-a[3])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('totaal',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+    state_class: total
+  - name: OmniBattery kosten besparing totaal
+    unique_id: omni_fin_besparing_totaal_v1
+    default_entity_id: sensor.omnibattery_kosten_besparing_totaal
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('totaal',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[2]-a[3]-a[0]+a[1])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('totaal',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+    state_class: total
+  - name: OmniBattery kosten voorraadcorrectie totaal
+    unique_id: omni_fin_correctie_totaal_v1
+    default_entity_id: sensor.omnibattery_kosten_correctie_totaal
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('totaal',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[4])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('totaal',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+    state_class: total
+  - name: OmniBattery kosten gecorrigeerde besparing totaal
+    unique_id: omni_fin_gecorrigeerd_totaal_v1
+    default_entity_id: sensor.omnibattery_kosten_gecorrigeerd_totaal
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('totaal',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[2]-a[3]-a[0]+a[1]+a[4])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('totaal',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+    state_class: total
+  - name: OmniBattery kosten netinkoop met accu totaal
+    unique_id: omni_fin_inkoop_totaal_v1
+    default_entity_id: sensor.omnibattery_kosten_inkoop_totaal
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('totaal',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[0])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('totaal',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+    state_class: total
+  - name: OmniBattery kosten terugleveropbrengst met accu totaal
+    unique_id: omni_fin_teruglever_totaal_v1
+    default_entity_id: sensor.omnibattery_kosten_teruglever_totaal
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('totaal',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[1])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('totaal',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+    state_class: total
+  - name: OmniBattery kosten netinkoop zonder accu totaal
+    unique_id: omni_fin_inkoop_zonder_totaal_v1
+    default_entity_id: sensor.omnibattery_kosten_inkoop_zonder_totaal
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('totaal',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[2])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('totaal',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+    state_class: total
+  - name: OmniBattery kosten terugleveropbrengst zonder accu totaal
+    unique_id: omni_fin_teruglever_zonder_totaal_v1
+    default_entity_id: sensor.omnibattery_kosten_teruglever_zonder_totaal
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('totaal',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[3])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('totaal',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+    state_class: total
+  - name: OmniBattery kosten extra netinkoop door accu totaal
+    unique_id: omni_fin_extra_inkoop_totaal_v1
+    default_entity_id: sensor.omnibattery_kosten_extra_inkoop_totaal
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('totaal',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[5])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('totaal',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+    state_class: total
+  - name: OmniBattery kosten vermeden inkoop door accu totaal
+    unique_id: omni_fin_vermeden_inkoop_totaal_v1
+    default_entity_id: sensor.omnibattery_kosten_vermeden_inkoop_totaal
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('totaal',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[6])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('totaal',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+    state_class: total
+  - name: OmniBattery kosten gemiste terugleververgoeding totaal
+    unique_id: omni_fin_gemiste_teruglever_totaal_v1
+    default_entity_id: sensor.omnibattery_kosten_gemiste_teruglever_totaal
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('totaal',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[7])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('totaal',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+    state_class: total
+  - name: OmniBattery kosten extra terugleververgoeding totaal
+    unique_id: omni_fin_extra_teruglever_totaal_v1
+    default_entity_id: sensor.omnibattery_kosten_extra_teruglever_totaal
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('totaal',{}) %}
+      {% set a = row.get('amounts',[0,0,0,0,0,0,0,0,0]) %}
+      {{ (a[8])|round(4) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% set row = l.get('buckets',{}).get('totaal',{}) %}
+      {{ row.get('amounts') is not none and row.get('measured_s',0) > 0 }}
+    unit_of_measurement: EUR
+    device_class: monetary
+    state_class: total
+  - name: OmniBattery kosten meetstatus
+    unique_id: omni_fin_status_v1
+    default_entity_id: sensor.omnibattery_kosten_status
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {% if not l %}Wachten op meting{% elif not l.get('valid',false) %}Meetgegevens ontbreken{% elif not l.get('stock_ok',false) %}SOC-correctie niet beschikbaar{% else %}Actief{% endif %}
+  - name: OmniBattery kosten netto vermogen zonder accu
+    unique_id: omni_fin_zonder_accu_vermogen_v1
+    default_entity_id: sensor.omnibattery_kosten_zonder_accu_vermogen
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {{ (l.get('without_kw',0)*1000)|round(0) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {{ l.get('valid',false) }}
+    unit_of_measurement: W
+    device_class: power
+    state_class: measurement
+  - name: OmniBattery kosten voorraadwaarde
+    unique_id: omni_fin_voorraadwaarde_v1
+    default_entity_id: sensor.omnibattery_kosten_voorraadwaarde
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {{ (l.get('stock',0)*l.get('ref',0.35))|round(2) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {{ l.get('stock_ok',false) }}
+    unit_of_measurement: EUR
+    device_class: monetary
+  - name: OmniBattery kosten ontbrekende meetminuten
+    unique_id: omni_fin_ontbrekende_minuten_v1
+    default_entity_id: sensor.omnibattery_kosten_ontbrekende_minuten
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {{ (l.get('buckets',{}).get('vandaag',{}).get('missing_s',0)/60)|round(1) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {{ l.get('buckets',{}).get('vandaag') is not none }}
+    unit_of_measurement: min
+    device_class: duration
+  - name: OmniBattery kosten ontbrekende SOC meetminuten
+    unique_id: omni_fin_ontbrekende_soc_minuten_v1
+    default_entity_id: sensor.omnibattery_kosten_ontbrekende_soc_minuten
+    state: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {{ (l.get('buckets',{}).get('vandaag',{}).get('stock_missing_s',0)/60)|round(1) }}
+    availability: |-
+      {% set l = state_attr('sensor.omnibattery_kosten_logboek','ledger') or {} %}
+      {{ l.get('buckets',{}).get('vandaag') is not none }}
+    unit_of_measurement: min
+    device_class: duration

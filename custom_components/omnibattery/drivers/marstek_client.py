@@ -6,7 +6,10 @@ a Marstek Venus battery system asynchronously.
 
 from pymodbus.client import AsyncModbusTcpClient, AsyncModbusSerialClient
 from pymodbus.exceptions import ConnectionException, ModbusIOException
-from pymodbus.pdu import ExceptionResponse
+try:
+    from pymodbus.pdu import ExceptionResponse
+except ImportError:  # pymodbus 3.17
+    from pymodbus.pdu import PDUexception as ExceptionResponse
 import asyncio
 import inspect
 import time

@@ -18,7 +18,7 @@ import asyncio
 
 import pytest
 from pymodbus.exceptions import ConnectionException
-from pymodbus.pdu import ExceptionResponse
+from custom_components.omnibattery.drivers.marstek_client import ExceptionResponse
 
 from custom_components.omnibattery.drivers.marstek_client import (
     BLOCK_REFUSED,

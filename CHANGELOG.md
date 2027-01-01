@@ -1,5 +1,14 @@
 # Changelog
 
+## [3.0.0] - 2027-01-01
+
+- Eén HACS-installatie en één configuratie voor de accuregeling en het optionele energiecentrum. Bestaande installaties activeren dit via **Energiecentrum en Tools**. Volg [de overstapgids](INSTALLATIE-NL.md).
+- Migratie van standaardpackages met back-up, hergebruik van de bestaande database en overdracht van entiteits-ID’s. De oude beheerintegratie blijft uitgeschakeld beschikbaar.
+- Accuoverzicht per apparaat en fase, eigen contractprofielen, bronvoorstellen, zonnepanelen, archief, dashboardbeheer en noodbedrijf.
+- Optionele vergelijking van twee lokale netmeters met gecontroleerde tijdelijke terugval.
+- Optionele nachtplanning voor een auto met vertrekdoel, prijsvergelijking, zonneoverschot en faselimieten. De schaduwmodus verstuurt geen commando’s naar de laadpaal. Actieve bediening via Ratio vraagt expliciete bevestiging.
+- De standaardinstellingen van de bestaande accuregeling blijven behouden. De bediening van de laadpaal is getest met gesimuleerde sensoren en opdrachten. Controle van de lokale installatie blijft nodig.
+
 ## [2.0.5] - 2026-12-20
 
 ### Added

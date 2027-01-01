@@ -910,3 +910,38 @@ async def test_generic_ha_mode_entity_through_the_three_flows(flow_env):
     cleared = await flow_env.edit_via_options_flow(case, flow_env.make_entry([battery]))
     assert "battery_mode_generic_ha" not in cleared.steps
     assert cleared.batteries[0]["ha_mode_entity"] is None
+
+
+async def test_energy_centre_and_charging_share_the_options_menu(flow_env, tmp_path):
+    """The first use is opt-in. Configure packages only after explicit confirmation."""
+    from unittest.mock import patch
+    from custom_components.omnibattery.tools import OWNER_KEY
+
+    h = flow_env.hass
+    entry = flow_env.make_entry([dict(_notice_case().existing)])
+    manager = h.config_entries.options
+    (tmp_path / "configuration.yaml").write_text("default_config:\n")
+    with patch.object(h.config,"config_dir",str(tmp_path)):
+        for name in ("site_vehicle","site_meter","tools"):
+            result = await manager.async_init(entry.entry_id)
+            assert {"tools","site_vehicle","site_meter"}.issubset(result["menu_options"])
+            step = await manager.async_configure(result["flow_id"],{"next_step_id":name})
+            assert step["step_id"] == name
+            assert not (tmp_path/"packages").exists()
+            if name != "tools":
+                manager.async_abort(result["flow_id"])
+                continue
+            saved = await manager.async_configure(step["flow_id"], {"confirm":True})
+            assert saved["type"]=="create_entry",saved
+        assert entry.options["tools_enabled"]
+        assert (tmp_path/"packages"/"omni_energy_archive.yaml").exists()
+        assert len(h.config_entries.async_entries("omni_energy_archive"))==0
+        h.data[OWNER_KEY]=entry.entry_id
+        result=await manager.async_init(entry.entry_id)
+        menu=await manager.async_configure(result["flow_id"],{"next_step_id":"tools"})
+        assert menu["step_id"]=="tools_menu"
+        assert {"installation","contract","outage","solar","sources"}.issubset(menu["menu_options"])
+        result=await manager.async_configure(menu["flow_id"],{"next_step_id":"contract"})
+        assert result["step_id"]=="contract"
+        manager.async_abort(result["flow_id"])
+        h.data.pop(OWNER_KEY)

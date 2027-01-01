@@ -1,0 +1,43 @@
+# Add this file as /config/packages/omnibattery_goedkope_reserve.yaml
+# Requires homeassistant: packages: !include_dir_named packages in configuration.yaml
+# Otherwise define the helpers using Home Assistant Settings > Helpers.
+# Set the four numbers to 90, 0.23, 0.05 and 35 once in the dashboard.
+# Without initial: values persist across HA restarts.
+input_boolean:
+  omnibattery_goedkope_reserve:
+    name: Omnibattery goedkope-stroomreserve
+    icon: mdi:battery-arrow-up
+
+input_number:
+  omnibattery_reserve_doel_soc:
+    name: Goedkope-stroomreserve doel SOC
+    icon: mdi:battery-90
+    min: 50
+    max: 98
+    step: 1
+    unit_of_measurement: '%'
+    mode: slider
+  omnibattery_reserve_max_inkoopprijs:
+    name: Goedkope-stroomreserve max. inkoopprijs
+    icon: mdi:currency-eur
+    min: 0.01
+    max: 1.0
+    step: 0.005
+    unit_of_measurement: '€/kWh'
+    mode: box
+  omnibattery_reserve_min_besparing:
+    name: Goedkope-stroomreserve minimale besparing
+    icon: mdi:cash-check
+    min: 0
+    max: 0.5
+    step: 0.005
+    unit_of_measurement: '€/kWh'
+    mode: box
+  omnibattery_reserve_goedkoopste_deel:
+    name: Goedkope-stroomreserve laagste prijspercentage
+    icon: mdi:chart-bell-curve
+    min: 10
+    max: 100
+    step: 5
+    unit_of_measurement: '%'
+    mode: slider

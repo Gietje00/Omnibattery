@@ -1,0 +1,63 @@
+# OmniBattery 3.0 voor Home Assistant
+
+[Voeg Gietje00/Omnibattery toe aan HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=Gietje00&repository=Omnibattery&category=integration) · [Broncode](https://github.com/Gietje00/Omnibattery)
+
+OmniBattery bevat de accuregeling en de optionele onderdelen Energiecentrum, kostenarchief, noodbedrijf en laadplanning. Alle onderdelen zitten in één download. De koppelingen met de echte netmeter, zonnepanelen, prijzen en laadpaal blijven de verantwoordelijkheid van hun eigen integraties.
+
+**Deel alleen de link naar deze gids.** Elke woning gebruikt eigen entiteiten, contractgegevens en apparaatadressen. Houd de Home Assistant-back-up, database, inloggegevens en netwerkgegevens privé.
+
+## Eerste installatie
+
+1. Voeg in HACS de repository `https://github.com/Gietje00/Omnibattery` toe als integratie. Download de versie van **Gietje00**. De oorspronkelijke versie en deze afgeleide versie gebruiken hetzelfde domein. Installeer er één.
+2. Herstart Home Assistant. Ga naar **Instellingen → Apparaten & diensten → Integratie toevoegen → Omnibattery**. Stel de hoofdmeter in. Voeg alle accu’s in dezelfde installatie toe. Controleer per apparaat de verbinding, fysieke fase, capaciteit, vermogensgrenzen en laadgrenzen.
+3. Maak een volledige back-up van Home Assistant. Open **Omnibattery → Configureren → Energiecentrum en Tools**. Bevestig het toevoegen van de ingebouwde onderdelen. De assistent plaatst verwijzingen naar de meegeleverde YAML-packages in de configuratie. De accuregeling werkt ook zonder deze stap.
+4. Controleer de YAML-configuratie in Home Assistant. Herstart na een geslaagde controle. Bij een fout laat je de oude bestanden staan en bekijk je het logboek. Het energiecentrum gebruikt de standaardstructuur met `packages: !include_dir_named packages` onder `homeassistant:`. De assistent maakt die sectie zelf bij een basisconfiguratie. Bij een afwijkende structuur stopt hij ter controle.
+5. Open **Energiecentrum en Tools → Accu’s en faseverdeling**. Controleer de voorgestelde totale capaciteit en vervolgens de bronnen voor net, huis, zonnepanelen, voorraad en prijzen. Controleer het teken van de netmeting bij afname én teruglevering. Kijk in **Accu’s en fasen** of alle apparaten online zijn.
+6. Stel het contract in volgens de volgende sectie. Bevestig de bronnen en tarieven op het tabblad **Beheer**. Start de installatieassistent en bekijk de actiestatus. Gebruik voor bestaande dashboards eerst **Dashboard en databestanden → Voorstel genereren** en daarna **Bijwerken met back-up**. Eigen dashboards behouden hun aanpassingen. De nieuwe tabbladen worden toegevoegd aan het door OmniBattery beheerde dashboard.
+
+## Overstappen van de losse OmniBattery Tools
+
+1. Maak een volledige Home Assistant-back-up en bewaar die buiten het systeem. Maak ook via de oude Tools een archiefback-up. Wacht tot lopende onderhoudstaken klaar zijn. Laat de losse integratie en alle gegevens staan.
+2. Werk de bestaande OmniBattery-installatie bij naar 3.0 en herstart Home Assistant. Open **Omnibattery → Configureren → Energiecentrum en Tools**. Controleer dat de oude Tools worden herkend en bevestig de overstap.
+3. De assistent controleert de standaardpackages. Hij bewaart de gewijzigde bestanden en een gecontroleerde kopie van de gevonden SQLite-database onder `/config/omnibattery/migration_backups/tools-…`. De oorspronkelijke database blijft op haar eigen plek. De oude beheerintegratie wordt uitgeschakeld. Bij een oudere versie kan het logboek melden dat de afsluiting nog een herstart vraagt.
+4. Controleer de YAML en herstart Home Assistant. Bij het starten koppelt OmniBattery de oude archief- en beheerentiteiten aan dezelfde configuratie als de accu’s. De bestaande entiteits-ID’s, unieke ID’s, tarieven, instellingen en historische opslag worden hergebruikt. Voor overgenomen installaties blijven de oude servicenamen als alias beschikbaar. De losse integratie blijft uitgeschakeld.
+5. Controleer de vroegste en laatste meting, kosten van vorige week, accustatus, noodinstellingen, dashboard en entiteitsnamen. Controleer ook dat je geen entiteiten met een extra `_2` ziet. Laat de oude Tools uitgeschakeld tot de controle is afgerond. Verwijder geen oude database, helpers of dashboard.
+6. Als de controle mislukt, laat de oude en de nieuwe archiefschrijver nooit tegelijk draaien. Gebruik de volledige back-up voor herstel van code, packages, register en oude instellingen als één geheel.
+
+Bij eigen YAML, dubbele archiefmappen of afwijkende koppelingen kan de assistent stoppen. Controleer dan eerst de configuratie. Een kopie van de oude regel `- platform: omni_energy_archive` buiten de herkende packages kan een tweede registratie veroorzaken. De ingebouwde versie laadt het archief via dezelfde configuratie als de accu’s. De assistent laat onbekend maatwerk ongemoeid.
+
+## Contract en zonnepanelen
+
+- Kies **Energiecentrum en Tools → Contractprofielen**. Maak per leverancier of contractperiode een eigen profiel. Gebruik de bedragen op het actuele contract. Bij een overstap kies je een ander profiel, controleer je de velden en bevestig je de activering. De laatst gekozen tarieven gaan meteen in.
+- De onafhankelijke bron moet bedragen in €/kWh leveren met `raw_today` en later `raw_tomorrow`. Per kwartier zijn `start`, `end` en `value` nodig. Gebruik tijdstippen met tijdzone. Een bron met uitsluitend de prijs van dit moment volstaat niet voor de nachtplanning. Kies als invoer nooit de twee uitgaande OmniBattery-prijssensoren.
+- De berekening voor inkoop is bronprijs + opslag. Teruglevering is bronprijs / factor − aftrek. Controleer welke belastingen en toeslagen al in de bronprijs zitten. Gebruik dit profiel alleen als beide formules aansluiten bij het contract. Een leveranciersnaam haalt geen contractgegevens op. De vaste referentietarieven voor de kostenvergelijking stel je apart in.
+- Selecteer bij de dynamische prijsinstellingen van OmniBattery `sensor.omnibattery_inkoopprijs` en `sensor.omnibattery_terugleverprijs`. Vergelijk meerdere kwartieren met de leveranciersapp. Controleer bij een wissel ook de eerstvolgende geplande laadblokken. De auto kan dezelfde inkoopcurve gebruiken.
+- Koppel een actuele PV-productiemeter en zo mogelijk een prognose. De optionele schatting via Open-Meteo gebruikt na activering de ingestelde locatie en het ingevoerde piekvermogen. Controleer de opbrengst op bewolkte én zonnige dagen.
+
+## Meerdere accu’s op drie fasen
+
+Bij vier accu’s van elk 5,12 kWh is de nominale capaciteit samen 20,48 kWh. De werkelijk bruikbare energie hangt af van laadgrenzen en verliezen. Controleer de waarde per apparaat.
+
+| Onderdeel | Wat je controleert |
+| --- | --- |
+| Marstek Venus E 3.0 | Geef elke accu een unieke naam. Gebruik het lokale adres en de werkelijke Modbus TCP-instellingen van het apparaat. Controleer dat geen tweede regelaar tegelijk opdrachten verstuurt. |
+| Aansluiting van 3 × 25 A | Controleer per fase de juiste stroomsensor en de ingestelde grens met de installateur. Controleer ook de afzonderlijke groepen en vermogenslimieten. De software kent de bedrading niet. |
+| Twee accu’s op L1 | Wijs beide expliciet aan L1 toe. Controleer de fasen van de andere twee accu’s. De regelaar verdeelt de beschikbare ruimte over alle accu’s van dezelfde fase. |
+| HomeWizard P1 | Gebruik het nettovermogen als primaire meting. De fasebeveiliging verwacht actuele, getekende stromen in A of mA. Afname is positief, teruglevering negatief. Controleer of de gekozen P1-sensoren richting weergeven. |
+| Marstek CT002 | Alleen te koppelen wanneer in Home Assistant een onafhankelijke, lokale en actuele meting van het totale nettovermogen beschikbaar is. Laat de tweede meting anders uit. Een afgeleide kopie van P1 is ongeschikt. |
+
+Kies bij **Tweede netmeter** eerst `compare`. Controleer de metingen bij wisselende belasting. Voor `fallback` moet de gebruiker de plaats en richting bevestigen. De software vereist minstens zes verschillende meetparen over minstens 25 seconden, voldoende verandering in het vermogen en maximaal vier seconden verschil tussen de twee tijdstempels. Drie afwijkende paren geven een waarschuwing.
+
+Bij uitval mag een vooraf gecontroleerde reservemeter tijdelijk overnemen, maximaal tien minuten sinds de laatste goede vergelijking. Als de gekozen meting ouder is dan 15 seconden, pauzeren in deze modus de automatische accuopdrachten. De reservemeter vervangt geen ontbrekende fasemetingen.
+
+## Ratio Smart Solar en nachtelijk laden
+
+1. Koppel de laadpaal via de aparte [Ratio-koppeling voor Home Assistant](https://github.com/aaearon/home-assistant-ratio). Controleer eerst of deze laadpaal de kabelstatus, het actuele laadvermogen in W en de schakelaar voor de laadsessie aanbiedt. De integratie gebruikt de Ratio-cloud. Houd de lokale load balancing aan. De CT002 en een Home Assistant-automatisering vervangen de lokale beveiliging van de laadpaal niet.
+2. Open **Omnibattery → Configureren → Auto en nachtplanning**. Begin met `shadow`. De planner toont laadblokken en verstuurt geen commando’s naar de laadpaal. Bij één herkende Ratio stelt de wizard de drie bijbehorende entiteiten voor.
+3. Meet op welke fasen de auto werkelijk laadt. Vul de juiste fasen en de maximale laadstroom per fase in. Deze waarden dienen voor de vermogensberekening. OmniBattery wijzigt geen stroomlimiet, laadmodus of beveiliging in de laadpaal. Controleer ook de ingestelde maximale totale netafname in OmniBattery.
+4. Stel de gewenste hoeveelheid kWh aan de laadpaal per aansluiting, de begintijd en het vertrekuur in. De planner kent het actuele accupercentage van de auto niet. Een laadvenster van 22.00 tot 07.00 uur is een voorbeeld. Het doel geldt per keer dat de kabel is aangesloten.
+5. Kies `car` om de goedkoopste bekende kwartieren voor de auto mee te nemen in de netruimte voor de accuplanning. Bij `battery` vermijdt de auto zo mogelijk de al geplande netlaadblokken van de thuisaccu’s. Het systeem rekent opnieuw bij nieuwe prijzen, een veranderde kabelstatus en gemeten verbruik. Laden voor het venster bij overschot en laden bij tijdnood zonder bekende tarieven zijn aparte keuzes.
+6. Bekijk **Auto** op het beheerde dashboard. Controleer de actuele vermogens, het vertrekuur, het verwachte tekort en de raming tegen inkooptarief. Het geschatte voordeel vergelijkt met zo vroeg mogelijk laden binnen het ingestelde venster. Een meetgat of ontbrekende prijs maakt de kosten onzeker.
+7. Test met toezicht. Zet pas daarna `auto` aan en bevestig dat OmniBattery de enige tijdplanner voor de lader is. In deze modus kan ook een elders gestarte sessie buiten het laadvenster worden gestopt. Een bestaande tegenstrijdige verbruiksuitsluiting blokkeert activering. Bij een ontbrekende koppeling blijf je in `shadow` of gebruik je `off`.
+
+De regeling vraagt via de sessieschakelaar om starten en stoppen. Slechte verbindingen, laadverliezen of te weinig netruimte kunnen het doel onhaalbaar maken. Controleer de laadpaal zelf bij verbindingsverlies. Een cloudopdracht garandeert geen fysieke stop. De software is geen vervanging voor zekeringen, lokale beveiligingen of controle door een installateur.

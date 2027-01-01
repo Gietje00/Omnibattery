@@ -7,10 +7,12 @@
 # pytest-homeassistant-custom-component pins a compatible homeassistant,
 # pytest, and pytest-asyncio, so the Home Assistant core is mocked in-process
 # and no real battery or Modbus connection is needed.
+# The HA test plugin still uses habluetooth.util.recover_adapter.
 pytest-homeassistant-custom-component
+habluetooth==7.1.2
 
 # Runtime requirement from manifest.json. The integration's package __init__
 # imports pymodbus at module load, so it must be present to import any submodule.
-pymodbus>=3.5.0
+pymodbus==3.13.1
 pyserial
 voluptuous-serialize

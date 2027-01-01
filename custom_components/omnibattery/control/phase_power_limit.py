@@ -368,6 +368,14 @@ class PhasePowerLimiter:
             _battery_current_from_power(battery_power),
             limit,
         )
+        site = getattr(self.controller, "_site", None)
+        if site is not None:
+            # The charger is already included in the live grid reading once
+            # charging. Only reserve unseen current before a confirmed start.
+            reserve = site.reserve_amps(phase)
+            if reserve:
+                snapshot["ev_reserved_a"] = reserve
+                budgets["charge_budget_a"] = max(0.0, budgets["charge_budget_a"] - reserve)
         snapshot.update(
             {
                 "reading_a": reading.value_a,

@@ -1,0 +1,224 @@
+# Plaats als /config/packages/omnibattery_tarieven.yaml
+# Geen wijziging van bestaande OmniBattery Python-bestanden of batterij-aansturing.
+input_number:
+  omni_allin_opslag:
+    name: OmniBattery inkoopopslag
+    min: 0
+    max: 1
+    step: 0.0001
+    mode: box
+    unit_of_measurement: €/kWh
+  omni_export_aftrek:
+    name: OmniBattery terugleveraftrek
+    min: 0
+    max: 1
+    step: 0.0001
+    mode: box
+    unit_of_measurement: €/kWh
+  omni_export_btw_factor:
+    name: OmniBattery terugleverfactor
+    min: 1
+    max: 2
+    step: 0.01
+    mode: box
+input_boolean:
+  omni_tarief_helpers_ingesteld:
+    name: OmniBattery tariefdefaults ingesteld
+    icon: mdi:check-circle
+automation:
+- id: omnibattery_tarief_defaults_eenmalig
+  alias: OmniBattery tariefdefaults eenmalig instellen
+  triggers:
+  - trigger: homeassistant
+    event: start
+  - trigger: template
+    value_template: |-
+      {{ is_state('input_boolean.omni_tarief_helpers_ingesteld','off') and has_value('input_number.omni_allin_opslag') and has_value('input_number.omni_export_aftrek') and has_value('input_number.omni_export_btw_factor') }}
+  conditions:
+  - condition: state
+    entity_id: input_boolean.omni_tarief_helpers_ingesteld
+    state: 'off'
+  actions:
+  - wait_template: |-
+      {{ has_value('input_number.omni_allin_opslag') and has_value('input_number.omni_export_aftrek') and has_value('input_number.omni_export_btw_factor') }}
+    timeout: 00:01:00
+    continue_on_timeout: false
+  - action: input_number.set_value
+    target:
+      entity_id: input_number.omni_allin_opslag
+    data:
+      value: "{{ 0 if is_state('input_boolean.omni_tools_fresh_install','on') else 0.1279 }}"
+  - action: input_number.set_value
+    target:
+      entity_id: input_number.omni_export_aftrek
+    data:
+      value: "{{ 0 if is_state('input_boolean.omni_tools_fresh_install','on') else 0.013 }}"
+  - action: input_number.set_value
+    target:
+      entity_id: input_number.omni_export_btw_factor
+    data:
+      value: "{{ 1 if is_state('input_boolean.omni_tools_fresh_install','on') else 1.21 }}"
+  - action: input_boolean.turn_on
+    target:
+      entity_id: input_boolean.omni_tarief_helpers_ingesteld
+  mode: single
+template:
+- sensor:
+  - name: Omnibattery inkoopprijs
+    unique_id: omnibattery_inkoopprijs_allin_v1
+    unit_of_measurement: €/kWh
+    icon: mdi:currency-eur
+    availability: |-
+      {% set ns = namespace(value=none) %}
+      {% set ts = as_timestamp(now()) %}
+      {% for r in state_attr((states('input_text.omni_tools_price_source') if states('input_text.omni_tools_price_source').startswith('sensor.') else 'sensor.meterkast_dynamische_stroomprijs'), 'raw_today') or [] if r is mapping %}
+        {% set s = as_timestamp(r.get('start'), none) %}
+        {% set e = as_timestamp(r.get('end'), none) %}
+        {% if s is not none and e is not none and s <= ts < e and is_number(r.get('value')) %}
+          {% set ns.value = r.get('value') %}
+        {% endif %}
+      {% endfor %}
+      {{ (not is_state('input_boolean.omni_tools_fresh_install','on') or is_state('input_boolean.omni_tools_config_confirmed','on')) and ns.value is not none and has_value((states('input_text.omni_tools_price_source') if states('input_text.omni_tools_price_source').startswith('sensor.') else 'sensor.meterkast_dynamische_stroomprijs')) }}
+    state: |-
+      {% set ns = namespace(value=none) %}
+      {% set ts = as_timestamp(now()) %}
+      {% for r in state_attr((states('input_text.omni_tools_price_source') if states('input_text.omni_tools_price_source').startswith('sensor.') else 'sensor.meterkast_dynamische_stroomprijs'), 'raw_today') or [] if r is mapping %}
+        {% set s = as_timestamp(r.get('start'), none) %}
+        {% set e = as_timestamp(r.get('end'), none) %}
+        {% if s is not none and e is not none and s <= ts < e and is_number(r.get('value')) %}
+          {% set ns.value = r.get('value') %}
+        {% endif %}
+      {% endfor %}
+      {{ (ns.value | float + (states('input_number.omni_allin_opslag') | float(0.1279) if is_state('input_boolean.omni_tarief_helpers_ingesteld', 'on') else 0.1279)) | round(5) if ns.value is not none else none }}
+    attributes:
+      raw_today: |-
+        {% set rows = state_attr((states('input_text.omni_tools_price_source') if states('input_text.omni_tools_price_source').startswith('sensor.') else 'sensor.meterkast_dynamische_stroomprijs'), 'raw_today') or [] %}
+        {% set date = (now() + timedelta(days=0)).date() %}
+        {% set ns = namespace(rows=[]) %}
+        {% for r in rows if r is mapping %}
+          {% set s = as_datetime(r.get('start'), none) %}
+          {% set e = as_datetime(r.get('end'), none) %}
+          {% if s is not none and e is not none and s.tzinfo is not none and e.tzinfo is not none and as_local(s).date() == date and as_timestamp(e) > as_timestamp(s) and is_number(r.get('value')) %}
+            {% set ns.rows = ns.rows + [dict(start=s.isoformat(), end=e.isoformat(), value=(r.get('value') | float + (states('input_number.omni_allin_opslag') | float(0.1279) if is_state('input_boolean.omni_tarief_helpers_ingesteld', 'on') else 0.1279)) | round(5))] %}
+          {% endif %}
+        {% endfor %}
+        {{ ns.rows | sort(attribute='start') }}
+      raw_tomorrow: |-
+        {% set rows = state_attr((states('input_text.omni_tools_price_source') if states('input_text.omni_tools_price_source').startswith('sensor.') else 'sensor.meterkast_dynamische_stroomprijs'), 'raw_tomorrow') or [] %}
+        {% set date = (now() + timedelta(days=1)).date() %}
+        {% set ns = namespace(rows=[]) %}
+        {% for r in rows if r is mapping %}
+          {% set s = as_datetime(r.get('start'), none) %}
+          {% set e = as_datetime(r.get('end'), none) %}
+          {% if s is not none and e is not none and s.tzinfo is not none and e.tzinfo is not none and as_local(s).date() == date and as_timestamp(e) > as_timestamp(s) and is_number(r.get('value')) %}
+            {% set ns.rows = ns.rows + [dict(start=s.isoformat(), end=e.isoformat(), value=(r.get('value') | float + (states('input_number.omni_allin_opslag') | float(0.1279) if is_state('input_boolean.omni_tarief_helpers_ingesteld', 'on') else 0.1279)) | round(5))] %}
+          {% endif %}
+        {% endfor %}
+        {{ ns.rows | sort(attribute='start') }}
+      tomorrow_valid: |-
+        {% set rows = state_attr((states('input_text.omni_tools_price_source') if states('input_text.omni_tools_price_source').startswith('sensor.') else 'sensor.meterkast_dynamische_stroomprijs'), 'raw_tomorrow') or [] %}
+        {% set lo = as_timestamp(today_at('00:00') + timedelta(days=1)) %}
+        {% set hi = as_timestamp(today_at('00:00') + timedelta(days=2)) %}
+        {% set ns = namespace(slots=[], bad=false, cursor=lo) %}
+        {% for r in rows %}
+          {% if r is mapping %}
+            {% set s = as_datetime(r.get('start'), none) %}
+            {% set e = as_datetime(r.get('end'), none) %}
+            {% if s is not none and e is not none and s.tzinfo is not none and e.tzinfo is not none and is_number(r.get('value')) %}
+              {% set a = as_timestamp(s) %}
+              {% set b = as_timestamp(e) %}
+              {% if a >= lo and b <= hi and b-a == 900 and (a-lo)%900 == 0 %}
+                {% set ns.slots = ns.slots + [a] %}
+              {% else %}{% set ns.bad = true %}{% endif %}
+            {% else %}{% set ns.bad = true %}{% endif %}
+          {% else %}{% set ns.bad = true %}{% endif %}
+        {% endfor %}
+        {% for a in ns.slots | sort %}
+          {% if a != ns.cursor %}{% set ns.bad = true %}{% endif %}
+          {% set ns.cursor = a + 900 %}
+        {% endfor %}
+        {{ not ns.bad and ns.cursor == hi and ns.slots|count == (hi-lo)/900 }}
+      price_in_cents: |-
+        {{ false }}
+      unit: kWh
+      source_entity: >-
+        {{ (states('input_text.omni_tools_price_source') if states('input_text.omni_tools_price_source').startswith('sensor.') else 'sensor.meterkast_dynamische_stroomprijs') }}
+  - name: Omnibattery terugleverprijs
+    unique_id: omnibattery_terugleverprijs_allin_v1
+    unit_of_measurement: €/kWh
+    icon: mdi:currency-eur
+    availability: |-
+      {% set ns = namespace(value=none) %}
+      {% set ts = as_timestamp(now()) %}
+      {% for r in state_attr((states('input_text.omni_tools_price_source') if states('input_text.omni_tools_price_source').startswith('sensor.') else 'sensor.meterkast_dynamische_stroomprijs'), 'raw_today') or [] if r is mapping %}
+        {% set s = as_timestamp(r.get('start'), none) %}
+        {% set e = as_timestamp(r.get('end'), none) %}
+        {% if s is not none and e is not none and s <= ts < e and is_number(r.get('value')) %}
+          {% set ns.value = r.get('value') %}
+        {% endif %}
+      {% endfor %}
+      {{ (not is_state('input_boolean.omni_tools_fresh_install','on') or is_state('input_boolean.omni_tools_config_confirmed','on')) and ns.value is not none and has_value((states('input_text.omni_tools_price_source') if states('input_text.omni_tools_price_source').startswith('sensor.') else 'sensor.meterkast_dynamische_stroomprijs')) }}
+    state: |-
+      {% set ns = namespace(value=none) %}
+      {% set ts = as_timestamp(now()) %}
+      {% for r in state_attr((states('input_text.omni_tools_price_source') if states('input_text.omni_tools_price_source').startswith('sensor.') else 'sensor.meterkast_dynamische_stroomprijs'), 'raw_today') or [] if r is mapping %}
+        {% set s = as_timestamp(r.get('start'), none) %}
+        {% set e = as_timestamp(r.get('end'), none) %}
+        {% if s is not none and e is not none and s <= ts < e and is_number(r.get('value')) %}
+          {% set ns.value = r.get('value') %}
+        {% endif %}
+      {% endfor %}
+      {{ (ns.value | float / (states('input_number.omni_export_btw_factor') | float(1.21) if is_state('input_boolean.omni_tarief_helpers_ingesteld', 'on') else 1.21) - (states('input_number.omni_export_aftrek') | float(0.013) if is_state('input_boolean.omni_tarief_helpers_ingesteld', 'on') else 0.013)) | round(5) if ns.value is not none else none }}
+    attributes:
+      raw_today: |-
+        {% set rows = state_attr((states('input_text.omni_tools_price_source') if states('input_text.omni_tools_price_source').startswith('sensor.') else 'sensor.meterkast_dynamische_stroomprijs'), 'raw_today') or [] %}
+        {% set date = (now() + timedelta(days=0)).date() %}
+        {% set ns = namespace(rows=[]) %}
+        {% for r in rows if r is mapping %}
+          {% set s = as_datetime(r.get('start'), none) %}
+          {% set e = as_datetime(r.get('end'), none) %}
+          {% if s is not none and e is not none and s.tzinfo is not none and e.tzinfo is not none and as_local(s).date() == date and as_timestamp(e) > as_timestamp(s) and is_number(r.get('value')) %}
+            {% set ns.rows = ns.rows + [dict(start=s.isoformat(), end=e.isoformat(), value=(r.get('value') | float / (states('input_number.omni_export_btw_factor') | float(1.21) if is_state('input_boolean.omni_tarief_helpers_ingesteld', 'on') else 1.21) - (states('input_number.omni_export_aftrek') | float(0.013) if is_state('input_boolean.omni_tarief_helpers_ingesteld', 'on') else 0.013)) | round(5))] %}
+          {% endif %}
+        {% endfor %}
+        {{ ns.rows | sort(attribute='start') }}
+      raw_tomorrow: |-
+        {% set rows = state_attr((states('input_text.omni_tools_price_source') if states('input_text.omni_tools_price_source').startswith('sensor.') else 'sensor.meterkast_dynamische_stroomprijs'), 'raw_tomorrow') or [] %}
+        {% set date = (now() + timedelta(days=1)).date() %}
+        {% set ns = namespace(rows=[]) %}
+        {% for r in rows if r is mapping %}
+          {% set s = as_datetime(r.get('start'), none) %}
+          {% set e = as_datetime(r.get('end'), none) %}
+          {% if s is not none and e is not none and s.tzinfo is not none and e.tzinfo is not none and as_local(s).date() == date and as_timestamp(e) > as_timestamp(s) and is_number(r.get('value')) %}
+            {% set ns.rows = ns.rows + [dict(start=s.isoformat(), end=e.isoformat(), value=(r.get('value') | float / (states('input_number.omni_export_btw_factor') | float(1.21) if is_state('input_boolean.omni_tarief_helpers_ingesteld', 'on') else 1.21) - (states('input_number.omni_export_aftrek') | float(0.013) if is_state('input_boolean.omni_tarief_helpers_ingesteld', 'on') else 0.013)) | round(5))] %}
+          {% endif %}
+        {% endfor %}
+        {{ ns.rows | sort(attribute='start') }}
+      tomorrow_valid: |-
+        {% set rows = state_attr((states('input_text.omni_tools_price_source') if states('input_text.omni_tools_price_source').startswith('sensor.') else 'sensor.meterkast_dynamische_stroomprijs'), 'raw_tomorrow') or [] %}
+        {% set lo = as_timestamp(today_at('00:00') + timedelta(days=1)) %}
+        {% set hi = as_timestamp(today_at('00:00') + timedelta(days=2)) %}
+        {% set ns = namespace(slots=[], bad=false, cursor=lo) %}
+        {% for r in rows %}
+          {% if r is mapping %}
+            {% set s = as_datetime(r.get('start'), none) %}
+            {% set e = as_datetime(r.get('end'), none) %}
+            {% if s is not none and e is not none and s.tzinfo is not none and e.tzinfo is not none and is_number(r.get('value')) %}
+              {% set a = as_timestamp(s) %}
+              {% set b = as_timestamp(e) %}
+              {% if a >= lo and b <= hi and b-a == 900 and (a-lo)%900 == 0 %}
+                {% set ns.slots = ns.slots + [a] %}
+              {% else %}{% set ns.bad = true %}{% endif %}
+            {% else %}{% set ns.bad = true %}{% endif %}
+          {% else %}{% set ns.bad = true %}{% endif %}
+        {% endfor %}
+        {% for a in ns.slots | sort %}
+          {% if a != ns.cursor %}{% set ns.bad = true %}{% endif %}
+          {% set ns.cursor = a + 900 %}
+        {% endfor %}
+        {{ not ns.bad and ns.cursor == hi and ns.slots|count == (hi-lo)/900 }}
+      price_in_cents: |-
+        {{ false }}
+      unit: kWh
+      source_entity: >-
+        {{ (states('input_text.omni_tools_price_source') if states('input_text.omni_tools_price_source').startswith('sensor.') else 'sensor.meterkast_dynamische_stroomprijs') }}

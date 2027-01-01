@@ -1,0 +1,176 @@
+input_text:
+  omni_tools_price_source:
+    name: OmniBattery Tools prijsbron
+    max: 255
+    mode: text
+  omni_tools_grid_source:
+    name: OmniBattery Tools netvermogen
+    max: 255
+    mode: text
+  omni_tools_load_source:
+    name: OmniBattery Tools huisverbruik
+    max: 255
+    mode: text
+  omni_tools_pv_source:
+    name: OmniBattery Tools zonneproductie
+    max: 255
+    mode: text
+  omni_tools_stock_source:
+    name: OmniBattery Tools accuvoorraad
+    max: 255
+    mode: text
+input_boolean:
+  omni_tools_config_confirmed:
+    name: OmniBattery Tools bronnen en contracttarieven gecontroleerd
+  omni_tools_solar_enabled:
+    name: OmniBattery Tools zonnefallback (Open-Meteo)
+  omni_archief_ingesteld:
+    name: Omni archief instellingen geïnitialiseerd
+input_number:
+  omni_tools_pv_kwp:
+    name: OmniBattery Tools PV-capaciteit
+    min: 0
+    max: 100
+    step: 0.1
+    unit_of_measurement: kWp
+    mode: box
+  omni_tools_pv_factor:
+    name: OmniBattery Tools PV-modelrendement
+    min: 0.1
+    max: 1
+    step: 0.05
+    mode: box
+  omni_archief_buy:
+    name: Omni archief · Vaste inkoopprijs
+    min: -1
+    max: 2
+    step: 0.001
+    mode: box
+    unit_of_measurement: €/kWh
+  omni_archief_sell:
+    name: Omni archief · Vaste terugleverprijs
+    min: -1
+    max: 2
+    step: 0.001
+    mode: box
+    unit_of_measurement: €/kWh
+  omni_archief_fee:
+    name: Omni archief · Verschil vaste kosten per maand
+    min: -100
+    max: 100
+    step: 0.01
+    mode: box
+    unit_of_measurement: EUR
+  omni_archief_capacity:
+    name: Omni archief · Virtuele capaciteit
+    min: 0.1
+    max: 100
+    step: 0.01
+    mode: box
+    unit_of_measurement: kWh
+  omni_archief_minimum:
+    name: Omni archief · Virtuele minimum SOC
+    min: 0
+    max: 99
+    step: 1
+    mode: box
+    unit_of_measurement: '%'
+  omni_archief_maximum:
+    name: Omni archief · Virtuele maximum SOC
+    min: 1
+    max: 100
+    step: 1
+    mode: box
+    unit_of_measurement: '%'
+  omni_archief_charge:
+    name: Omni archief · Virtueel laadvermogen
+    min: 0.1
+    max: 20
+    step: 0.1
+    mode: box
+    unit_of_measurement: kW
+  omni_archief_discharge:
+    name: Omni archief · Virtueel ontlaadvermogen
+    min: 0.1
+    max: 20
+    step: 0.1
+    mode: box
+    unit_of_measurement: kW
+  omni_archief_efficiency:
+    name: Omni archief · Virtueel roundtrip rendement
+    min: 0.1
+    max: 1
+    step: 0.01
+    mode: box
+  omni_archief_stock_value:
+    name: Omni archief · Referentie voorraadwaarde
+    min: 0
+    max: 2
+    step: 0.01
+    mode: box
+    unit_of_measurement: €/kWh
+automation:
+- id: omni_archive_init_v1
+  alias: Omni archief · initialiseer instellingen eenmalig
+  triggers:
+  - trigger: homeassistant
+    event: start
+  conditions:
+  - condition: state
+    entity_id: input_boolean.omni_archief_ingesteld
+    state: 'off'
+  actions:
+  - action: input_number.set_value
+    target:
+      entity_id: input_number.omni_archief_buy
+    data:
+      value: 0.28
+  - action: input_number.set_value
+    target:
+      entity_id: input_number.omni_archief_sell
+    data:
+      value: 0.1
+  - action: input_number.set_value
+    target:
+      entity_id: input_number.omni_archief_fee
+    data:
+      value: 0
+  - action: input_number.set_value
+    target:
+      entity_id: input_number.omni_archief_capacity
+    data:
+      value: "{{ state_attr('sensor.omni_tools_accus','capacity_kwh') | float(8) if is_state('input_boolean.omni_tools_fresh_install','on') else 8 }}"
+  - action: input_number.set_value
+    target:
+      entity_id: input_number.omni_archief_minimum
+    data:
+      value: 10
+  - action: input_number.set_value
+    target:
+      entity_id: input_number.omni_archief_maximum
+    data:
+      value: 98
+  - action: input_number.set_value
+    target:
+      entity_id: input_number.omni_archief_charge
+    data:
+      value: 4
+  - action: input_number.set_value
+    target:
+      entity_id: input_number.omni_archief_discharge
+    data:
+      value: 4
+  - action: input_number.set_value
+    target:
+      entity_id: input_number.omni_archief_efficiency
+    data:
+      value: 0.85
+  - action: input_number.set_value
+    target:
+      entity_id: input_number.omni_archief_stock_value
+    data:
+      value: 0.35
+  - action: input_boolean.turn_on
+    target:
+      entity_id: input_boolean.omni_archief_ingesteld
+  mode: single

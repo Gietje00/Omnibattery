@@ -322,9 +322,14 @@ async def async_setup_entry(
         entities.append(ConsumptionProfileCaptureSensor(controller))
         entities.append(ConsumptionProfileSensor(controller))
 
-
-
+    site = getattr(controller, "_site", None)
+    if site:
+        from .site_runtime import SiteSensor
+        entities.append(SiteSensor(site))
     async_add_entities(entities)
+    if hass.data.get("omnibattery_tools_owner") == entry.entry_id:
+        from .tools.bridge import add_platform
+        await add_platform(hass, entry, async_add_entities, "sensor")
 
     # Balance monitor sensors (registered separately so they get their own setup call)
     from .sensors import balance_sensors as _balance_sensors

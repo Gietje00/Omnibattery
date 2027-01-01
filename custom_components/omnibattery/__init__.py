@@ -1518,7 +1518,8 @@ class ChargeDischargeController:
         """Return the meter currently feeding control and derived statistics."""
         if self.offgrid_mode_enabled and self.offgrid_power_sensor:
             return self.offgrid_power_sensor
-        return self.primary_consumption_sensor
+        site = getattr(self, "_site", None)
+        return site.alternate if site and site.alternate else self.primary_consumption_sensor
 
     @property
     def consumption_sensor_ids(self) -> list[str]:
@@ -1529,6 +1530,7 @@ class ChargeDischargeController:
                 for sensor in (
                     self.primary_consumption_sensor,
                     self.offgrid_power_sensor,
+                    getattr(getattr(self, "_site", None), "ct", None),
                 )
                 if sensor
             )
@@ -5355,9 +5357,12 @@ class ChargeDischargeController:
             if offgrid_active
             else getattr(self, "meter_inverted", False)
         )
+        site = getattr(self, "_site", None)
+        if not offgrid_active and site and site.alternate:
+            meter_inverted = site.meter.get("invert", False)
         if meter_inverted:
             value = -value
-        return value
+        return value if math.isfinite(value) else None
 
     def _log_consumption_sensor_issue(self, state) -> None:
         """Log a grid-meter problem once until the sensor becomes valid again."""
@@ -8051,6 +8056,10 @@ class ChargeDischargeController:
                 discharge_power,
             )
 
+        site = getattr(self, "_site", None)
+        if owner == "automatic" and site and site.unsafe_meter(dt_util.utcnow().timestamp()):
+            charge_power = discharge_power = 0
+
         # Determine expected force mode (used in log messages below)
         if charge_power > 0:
             expected_force_mode = 1  # Charge
@@ -10497,6 +10506,8 @@ class ChargeDischargeController:
         """
         self._accumulation_frozen = True
         try:
+            if getattr(self, "_site", None):
+                await self._site.close()
             await self._autonomous_mode_mgr.async_rest_all()
         finally:
             if self._consumption_tracker is not None:
@@ -10672,6 +10683,16 @@ class ChargeDischargeController:
 
         # A dead meter stops automatic control before predictive dispatch, so a
         # grid charge cannot keep importing against a ceiling nobody is reading.
+        site = getattr(self, "_site", None)
+        if site and site.unsafe_meter(dt_util.utcnow().timestamp()):
+            # A user opted into short-age failover. Do not retain a stale order
+            # while neither the billing meter nor a vetted spare is usable.
+            for coordinator in self.coordinators:
+                await self._set_battery_power(coordinator, 0, 0)
+            self.previous_power = 0
+            self.first_execution = True
+            ChargeDischargeController._release_grid_import_cap(self)
+            return
         if await self._apply_dead_meter_fallback():
             ChargeDischargeController._release_grid_import_cap(self)
             return
@@ -13002,6 +13023,11 @@ async def _async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, opened: li
         and not controller.predictive_charging_overridden
     )
 
+    if (entry.data.get("site_vehicle", {}).get("mode") in ("auto", "shadow")
+            or entry.data.get("site_meter", {}).get("mode") in ("compare", "fallback")):
+        from .site_runtime import Site
+        controller._site = Site(controller, entry)
+
     # Set up the control safety timer and store unsub callbacks for manual cancellation during unload.
     # Each unsub is registered twice: stored in hass.data so async_unload_entry can cancel
     # the timers early (before platform teardown), and via entry.async_on_unload so HA cleans
@@ -13259,7 +13285,15 @@ async def _async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, opened: li
     for _entity_id in async_remove_orphaned_entities(hass, entry):
         _LOGGER.info("Removed %s: its excluded device no longer exists", _entity_id)
 
+    if getattr(entry, "options", {}).get("tools_enabled") is True:
+        try:
+            from .tools import bridge
+            await bridge.start(hass, entry)
+        except Exception:
+            _LOGGER.exception("Energy centre unavailable. Battery control will continue")
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    if getattr(controller, "_site", None):
+        await controller._site.start()
 
     # Refresh once the platforms have populated the entity registry. On a fresh
     # install the early registration above cannot yet resolve the per-device
@@ -13345,6 +13379,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         # while the entry is being torn down.
         if controller is not None:
             controller._unloading = True
+            if vars(controller).get("_site") is not None:
+                await controller._site.close()
 
         # Cancel periodic timers/callbacks before waiting for long work. The
         # coordinator owns its 1.5-second update interval; there is no second
@@ -13388,6 +13424,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         # Give callbacks owned by older HA versions a short chance to observe
         # the shutdown flag after their entry task has been cancelled.
         await asyncio.sleep(0.3)
+
+    if hass.data.get("omnibattery_tools_owner") == entry.entry_id:
+        from .tools import bridge
+        await bridge.stop(hass, entry)
 
     # Unload platforms (removes entities)
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)

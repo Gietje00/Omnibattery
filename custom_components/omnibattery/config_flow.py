@@ -12,6 +12,8 @@ from typing import Any
 import voluptuous as vol
 
 from homeassistant.core import callback
+from .site_options import SiteOptions
+from .tools.options import ToolsOptions
 from homeassistant.config_entries import SOURCE_RECONFIGURE, ConfigFlow, OptionsFlow, ConfigEntry
 from homeassistant.const import (
     CONF_HOST,
@@ -2456,7 +2458,7 @@ class MarstekVenusConfigFlow(
 
 
 @_preserve_values_in_error_forms
-class OptionsFlowHandler(_DynamicPricingSteps, OptionsFlow):
+class OptionsFlowHandler(SiteOptions, ToolsOptions, _DynamicPricingSteps, OptionsFlow):
     def __init__(self, config_entry: ConfigEntry) -> None:
         """Initialize options flow."""
         # NOTE: Do NOT set self.config_entry - it's a read-only property from OptionsFlow base class
@@ -2508,7 +2510,7 @@ class OptionsFlowHandler(_DynamicPricingSteps, OptionsFlow):
         # The reload runs as its own task, not inside the flow, so a client that
         # closes the options dialog early cannot cancel the setup halfway.
         self.hass.async_create_task(_reload(), f"{DOMAIN} options reload")
-        return self.async_create_entry(title="", data={})
+        return self.async_create_entry(title="", data=dict(self.config_entry.options))
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> FlowResult:
         """Show menu to select which section to configure."""
@@ -2521,6 +2523,9 @@ class OptionsFlowHandler(_DynamicPricingSteps, OptionsFlow):
             "time_slots",
             "excluded_devices",
             "predictive_charging",
+            "site_vehicle",
+            "site_meter",
+            "tools",
         ]
         return self.async_show_menu(step_id="init", menu_options=menu_options)
 

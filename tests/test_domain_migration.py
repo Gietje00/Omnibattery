@@ -462,3 +462,204 @@ async def test_single_old_entry_system_entity_survives_seamless_migration(
         )
         # The fresh omnibattery_* id must NOT exist as a second, competing entity.
         assert reg.async_get("sensor.omnibattery_discharge_window") is None
+
+
+async def test_tools_registry_keeps_renames_and_history_keys(
+    hass: HomeAssistant,
+) -> None:
+    """The integrated archive must claim even a renamed YAML sensor before platform setup."""
+    from custom_components.omnibattery.tools.bridge import migrate_entities
+
+    source = MockConfigEntry(domain="omni_energy_archive", data={}, title="Old")
+    target = MockConfigEntry(domain="omnibattery", data={}, title="New")
+    source.add_to_hass(hass)
+    target.add_to_hass(hass)
+    registry = er.async_get(hass)
+    for uid, owner in (
+        ("omni_archive_v1_status", None),
+        ("omni_tools_accustatus", source),
+    ):
+        record = registry.async_get_or_create(
+            "sensor", "omni_energy_archive", uid, config_entry=owner
+        )
+        registry.async_update_entity(
+            record.entity_id, new_entity_id="sensor.renamed_" + uid
+        )
+    migrate_entities(hass, target)
+    migrate_entities(hass, target)
+    for uid in ("omni_archive_v1_status", "omni_tools_accustatus"):
+        record = registry.async_get("sensor.renamed_" + uid)
+        assert record.platform == "omnibattery"
+        assert record.config_entry_id == target.entry_id
+        assert record.unique_id == uid
+
+
+async def test_tools_and_archive_share_one_entry_and_unload(
+    hass: HomeAssistant, tmp_path
+) -> None:
+    """Set up real HA platforms twice without another integration or duplicated services."""
+    from unittest.mock import AsyncMock, patch
+
+    from custom_components.omnibattery.tools import ARCHIVE_KEY, OWNER_KEY, bridge
+
+    domain = "omnibattery"
+    platforms = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.BUTTON]
+
+    async def setup(hass, entry):
+        await bridge.start(hass, entry)
+        await hass.config_entries.async_forward_entry_setups(entry, platforms)
+        return True
+
+    async def unload(hass, entry):
+        await bridge.stop(hass, entry)
+        return await hass.config_entries.async_unload_platforms(entry, platforms)
+
+    mock_integration(
+        hass, MockModule(domain, async_setup_entry=setup, async_unload_entry=unload)
+    )
+    mock_platform(hass, domain + ".config_flow", Mock())
+    for name in platforms:
+
+        async def add(hass, entry, async_add_entities, key=name):
+            await bridge.add_platform(hass, entry, async_add_entities, key)
+
+        mock_platform(hass, f"{domain}.{name}", MockPlatform(async_setup_entry=add))
+    entry = MockConfigEntry(
+        domain=domain, data={}, options={"tools_enabled": True, "tools_migrated": True}
+    )
+    entry.add_to_hass(hass)
+    with (
+        mock_config_flow(domain, _MockFlow),
+        patch.object(hass.config, "config_dir", str(tmp_path)),
+        patch(
+            "custom_components.omnibattery.tools.dashboard_bootstrap.ensure_dashboard",
+            AsyncMock(return_value={}),
+        ),
+    ):
+        for _ in range(2):
+            assert await hass.config_entries.async_setup(entry.entry_id)
+            await hass.async_block_till_done()
+            assert hass.data[OWNER_KEY] == entry.entry_id
+            assert ARCHIVE_KEY in hass.data
+            for key in (
+                "sensor.omni_archief_status",
+                "sensor.omni_tools_accus",
+                "binary_sensor.omni_tools_stroomstoring",
+                "button.omni_tools_backup",
+            ):
+                assert hass.states.get(key) is not None, key
+                assert not hass.states.get(key + "_2")
+                assert (
+                    er.async_get(hass).async_get(key).config_entry_id == entry.entry_id
+                )
+            assert hass.services.has_service(domain, "backup")
+            assert hass.services.has_service("omni_energy_archive", "backup")
+            assert await hass.config_entries.async_unload(entry.entry_id)
+            await hass.async_block_till_done()
+            assert ARCHIVE_KEY not in hass.data and OWNER_KEY not in hass.data
+            assert not hass.services.has_service(domain, "backup")
+            assert not hass.services.has_service("omni_energy_archive", "backup")
+
+
+async def test_tools_disable_old_and_rehome_renamed_device(hass, tmp_path):
+    """Preserve renamed sensors and re-enable a button disabled only by its previous owner."""
+    from unittest.mock import AsyncMock, patch
+
+    from custom_components.omnibattery.tools import ARCHIVE_KEY, OWNER_KEY, bridge
+    from custom_components.omnibattery.tools.bootstrap import ACTIVE
+    from homeassistant.config_entries import ConfigEntryDisabler
+    from homeassistant.helpers import device_registry as dr
+
+    legacy = "omni_energy_archive"
+    domain = "omnibattery"
+    platforms = [Platform.SENSOR, Platform.BUTTON, Platform.BINARY_SENSOR]
+    (tmp_path / "configuration.yaml").write_text(
+        "homeassistant:\n  packages: !include_dir_named packages\n"
+    )
+    folder = tmp_path / "packages"
+    folder.mkdir()
+    for name in ACTIVE:
+        (folder / name).write_text(
+            f"!include ../custom_components/{legacy}/bundled/{name}\n"
+        )
+
+    async def setup(hass, entry):
+        await bridge.start(hass, entry)
+        await hass.config_entries.async_forward_entry_setups(entry, platforms)
+        return True
+
+    async def unload(hass, entry):
+        await bridge.stop(hass, entry)
+        return await hass.config_entries.async_unload_platforms(entry, platforms)
+
+    mock_integration(
+        hass,
+        MockModule(
+            legacy,
+            async_setup_entry=AsyncMock(return_value=True),
+            async_unload_entry=AsyncMock(return_value=True),
+        ),
+    )
+    mock_platform(hass, legacy + ".config_flow", Mock())
+    mock_integration(
+        hass, MockModule(domain, async_setup_entry=setup, async_unload_entry=unload)
+    )
+    mock_platform(hass, domain + ".config_flow", Mock())
+    for name in platforms:
+
+        async def add(hass, entry, async_add_entities, key=name):
+            await bridge.add_platform(hass, entry, async_add_entities, key)
+
+        mock_platform(hass, f"{domain}.{name}", MockPlatform(async_setup_entry=add))
+    old = MockConfigEntry(
+        domain=legacy,
+        title="Tools",
+        options={"auto_import": False, "auto_backup": True},
+    )
+    new = MockConfigEntry(domain=domain, title="Omnibattery", options={"x": "historic"})
+    old.add_to_hass(hass)
+    new.add_to_hass(hass)
+    ids = er.async_get(hass)
+    dev = dr.async_get(hass).async_get_or_create(
+        config_entry_id=old.entry_id, identifiers={(legacy, "management")}, name="Tools"
+    )
+    archive = ids.async_get_or_create(
+        "sensor", legacy, "omni_archive_v1_status", suggested_object_id="mijn_archief"
+    )
+    key = ids.async_get_or_create(
+        "button",
+        legacy,
+        "omni_tools_button_backup",
+        suggested_object_id="mijn_knop",
+        config_entry=old,
+        device_id=dev.id,
+    )
+    with (
+        mock_config_flow(legacy, _MockFlow),
+        mock_config_flow(domain, _MockFlow),
+        patch.object(hass.config, "config_dir", str(tmp_path)),
+        patch(
+            "custom_components.omnibattery.tools.dashboard_bootstrap.ensure_dashboard",
+            AsyncMock(return_value={}),
+        ),
+    ):
+        assert await hass.config_entries.async_setup(old.entry_id)
+        merged = await bridge.prepare(hass, new)
+        assert merged["x"] == "historic" and merged["auto_backup"]
+        assert old.disabled_by == ConfigEntryDisabler.USER
+        hass.config_entries.async_update_entry(new, options=merged)
+        assert await hass.config_entries.async_setup(new.entry_id)
+        await hass.async_block_till_done()
+        assert ARCHIVE_KEY in hass.data
+        for ent in [archive, key]:
+            migrated = ids.async_get(ent.entity_id)
+            assert (
+                migrated.platform == domain and migrated.config_entry_id == new.entry_id
+            )
+            assert migrated.disabled_by is None
+            assert hass.states.get(ent.entity_id) is not None
+        assert hass.states.get("sensor.omni_archief_status") is None
+        assert hass.states.get("button.omni_tools_backup") is None
+        assert await hass.config_entries.async_unload(new.entry_id)
+        await hass.async_block_till_done()
+        assert OWNER_KEY not in hass.data

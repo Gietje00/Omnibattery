@@ -50,6 +50,9 @@ async def async_setup_entry(
         entities.append(ReevaluateDynamicPricingButton(controller))
 
     async_add_entities(entities)
+    if hass.data.get("omnibattery_tools_owner") == entry.entry_id:
+        from .tools.bridge import add_platform
+        await add_platform(hass, entry, async_add_entities, "button")
 
 
 class MarstekVenusButton(ButtonEntity):

@@ -2620,6 +2620,12 @@ class MarstekVenusPanel extends HTMLElement {
       this._renderShell();
       this._built = true;
     }
+    if (this._centreLink) {
+      const centreAvailable = this._hass?.user?.is_admin
+        && this._hass?.states?.["sensor.omni_tools_accus"]
+        && this._hass?.panels?.["dashboard-omnibattery"];
+      this._centreLink.style.display = centreAvailable ? "" : "none";
+    }
     if (this._view === "resumen") this._patch(this._model());
     else if (this._view === "baterias") this._patchBatteries(this._batteryModel());
     else if (this._view === "control") this._patchControl();
@@ -2677,6 +2683,15 @@ class MarstekVenusPanel extends HTMLElement {
       tabs.appendChild(t);
     }
 
+    const centre = document.createElement("a");
+    centre.className = "tab centre";
+    centre.href = "/dashboard-omnibattery";
+    const title = this._lang2() === "nl" ? "Energiecentrum" : "Energy centre";
+    centre.title = title;
+    centre.setAttribute("aria-label", title);
+    centre.innerHTML = `<ha-icon icon="mdi:home-lightning-bolt-outline"></ha-icon><span class="tab-label">${title}</span>`;
+    this._centreLink = centre;
+    tabs.appendChild(centre);
     bar.appendChild(brand);
     bar.appendChild(tabs);
     return bar;
@@ -8545,6 +8560,7 @@ class MarstekVenusPanel extends HTMLElement {
         border-bottom: 2.5px solid transparent; transition: color 0.16s; white-space: nowrap;
         --mdc-icon-size: 18px;
       }
+      .tab.centre { box-sizing: border-box; text-decoration: none; }
       .tab:hover { color: var(--ink); }
       .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
 

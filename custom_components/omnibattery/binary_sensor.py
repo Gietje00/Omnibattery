@@ -70,6 +70,9 @@ async def async_setup_entry(
         entities.append(TemperatureChargeLimitStatusSensor(hass, entry, controller))
 
     async_add_entities(entities)
+    if hass.data.get("omnibattery_tools_owner") == entry.entry_id:
+        from .tools.bridge import add_platform
+        await add_platform(hass, entry, async_add_entities, "binary_sensor")
 
 
 class MarstekVenusBinarySensor(CoordinatorEntity, BinarySensorEntity):

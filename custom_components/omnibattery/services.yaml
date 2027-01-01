@@ -12,3 +12,65 @@ exclude_consumption_days:
         date:
 use_measured_round_trip_efficiency:
 use_measured_solar_safety_margin:
+
+# Integrated energy centre
+import_history:
+  name: Historie importeren
+  description: Lees het oude Recorder-logboek opnieuw uit zonder het te wijzigen.
+recalculate:
+  name: Historie herberekenen
+  description: Herbereken de vier kostenscenario's vanuit de originele metingen.
+backup:
+  name: Back-up maken
+  description: Maak een consistente SQLite-back-up.
+export_csv:
+  name: CSV exporteren
+  description: Exporteer metingen, tarieven, resultaten en instellingen.
+prepare_dashboard:
+  name: Dashboardvoorstel maken
+  description: Maak een kopie van het bestaande OmniBattery-dashboard met compatibiliteitsaanpassingen. Wijzigt het actieve dashboard niet.
+
+apply_dashboard:
+  name: Dashboard bijwerken
+  description: Maak een back-up en pas de beheerde dashboardcorrecties toe via Lovelace.
+restore_dashboard:
+  name: Dashboard herstellen
+  description: Herstel de vorige dashboardversie indien niet handmatig gewijzigd.
+check_files:
+  name: Bestanden controleren
+  description: Toon een niet-wijzigend migratieplan.
+refresh_solar:
+  name: Zonnefallback verversen
+  description: Vraag alleen bij opt-in en ontbrekende primaire bron een Open-Meteo schatting op.
+
+archive_old_files:
+  name: Oude bestanden archiveren
+  description: Verplaats uitsluitend bekende verouderde bestanden zonder gevonden verwijzingen naar het archief, met hersteljournal. Raakt geen packages of databases.
+
+install_packages:
+  name: Packages installeren
+  description: "Maak uitsluitend ontbrekende standaardpackages aan bij een nieuwe installatie. Controleer configuratie en herstart handmatig."
+
+start_setup:
+  name: Installatieassistent starten
+  description: "Start een gecontroleerd stappenplan; volg de live status."
+
+start_maintenance:
+  name: Onderhoudsassistent starten
+  description: "Start onderhoud en volg de live status."
+
+self_check:
+  name: Zelfdiagnose
+  description: "Controleer bronnen en installatie."
+
+validate_setup:
+  name: Configuratie valideren
+  description: "Controleer vereiste bronnen en registratie."
+
+simulate_outage:
+  name: Stroomstoring simuleren
+  description: "Droge test; schakelt geen apparaten en vuurt geen echte storingsevents af."
+
+reevaluate:
+  name: Laadplanning opnieuw berekenen
+  description: Start een berekening en wacht op een nieuwe evaluatietijd.

@@ -1,0 +1,62 @@
+import json, sys, tempfile, unittest
+from pathlib import Path
+
+from custom_components.omnibattery.tools.bootstrap import install_packages, ACTIVE
+from custom_components.omnibattery.tools.dashboard_v3 import (
+    default_dashboard,
+    refine_v3,
+)
+from custom_components.omnibattery.tools.dashboard_bootstrap import create_file
+
+
+class BootstrapTests(unittest.TestCase):
+    def test_new_and_existing(self):
+        with tempfile.TemporaryDirectory() as t:
+            p = Path(t)
+            c = p / "configuration.yaml"
+            c.write_text("default_config:\n")
+            r = install_packages(p)
+            self.assertTrue(r["restart_required"])
+            self.assertIn("packages: !include_dir_named packages", c.read_text())
+            self.assertTrue(all((p / "packages" / x).is_file() for x in ACTIVE))
+            self.assertFalse(install_packages(p)["restart_required"])
+            self.assertEqual(
+                (Path(r["journal"]) / "configuration.yaml").read_text(),
+                "default_config:\n",
+            )
+
+    def test_partial_preserved(self):
+        with tempfile.TemporaryDirectory() as t:
+            p = Path(t)
+            (p / "packages").mkdir()
+            (p / "configuration.yaml").write_text(
+                "homeassistant:\n  packages: !include_dir_named packages\n"
+            )
+            f = p / "packages" / ACTIVE[0]
+            f.write_text("local")
+            with self.assertRaises(RuntimeError):
+                install_packages(p)
+            self.assertEqual(f.read_text(), "local")
+            self.assertEqual(len(list((p / "packages").iterdir())), 1)
+
+    def test_complex_config_not_overwritten(self):
+        with tempfile.TemporaryDirectory() as t:
+            p = Path(t)
+            c = p / "configuration.yaml"
+            c.write_text("homeassistant: !include local.yaml\n")
+            with self.assertRaises(RuntimeError):
+                install_packages(p)
+            self.assertEqual(c.read_text(), "homeassistant: !include local.yaml\n")
+
+    def test_fresh_dashboard_and_idempotence(self):
+        import copy
+
+        cfg = default_dashboard()
+        self.assertEqual(refine_v3(copy.deepcopy(cfg)), cfg)
+        self.assertIn("stroomstoring", [v["path"] for v in cfg["views"]])
+        with tempfile.TemporaryDirectory() as t:
+            path = create_file(t)
+            self.assertEqual(json.loads(path.read_text()), cfg)
+            path.write_text("local")
+            create_file(t)
+            self.assertEqual(path.read_text(), "local")

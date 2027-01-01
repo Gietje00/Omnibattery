@@ -417,6 +417,12 @@ class ZendureLocalDriver(BatteryDriver):
     """Local HTTP driver for a single Zendure SolarFlow device."""
 
     BRAND = "zendure"
+    # Original single-battery Tools installations can have these extra HA sources.
+    LEGACY_PACK_SENSOR = "sensor.zendure_4000_battery_power"
+    LEGACY_PV_SENSORS = (
+        "sensor.zendure_solarflow_solar_power",
+        "sensor.zendure_4000_solar_power",
+    )
     SETUP = ZENDURE_SETUP
     TRAITS = DriverTraits(
         supports_voltage_taper=False,

@@ -89,3 +89,13 @@ def is_ip_addressed(battery_config: Mapping) -> bool:
     """
     cls = driver_class(battery_config.get("brand", DEFAULT_BRAND))
     return cls.traits_for(battery_config).ip_addressed
+
+
+# Preserve sensor bindings from the original Tools dashboard until HA can
+# read the main aggregate. Only drivers declaring the binding may use it.
+LEGACY_PACK_SENSOR = ZendureLocalDriver.LEGACY_PACK_SENSOR
+LEGACY_PV_SENSORS = ZendureLocalDriver.LEGACY_PV_SENSORS
+
+
+def supports_legacy_pack(brand: str | None) -> bool:
+    return getattr(DRIVERS.get(brand), "LEGACY_PACK_SENSOR", None) == LEGACY_PACK_SENSOR

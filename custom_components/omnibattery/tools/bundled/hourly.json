@@ -1,0 +1,134 @@
+{
+  "type": "custom:apexcharts-card",
+  "graph_span": "24h",
+  "update_interval": "1min",
+  "header": {
+    "show": true,
+    "title": "Zon & verbruik · kWh per uur",
+    "show_states": false
+  },
+  "apex_config": {
+    "chart": {
+      "height": 230,
+      "animations": {
+        "enabled": false
+      },
+      "zoom": {
+        "enabled": false
+      },
+      "toolbar": {
+        "show": false
+      }
+    },
+    "xaxis": {
+      "type": "datetime",
+      "tickAmount": 6,
+      "labels": {
+        "datetimeUTC": false,
+        "format": "HH:mm"
+      }
+    },
+    "tooltip": {
+      "x": {
+        "format": "dd-MM HH:mm"
+      }
+    },
+    "legend": {
+      "show": true,
+      "position": "bottom"
+    },
+    "dataLabels": {
+      "enabled": false
+    },
+    "markers": {
+      "size": 0
+    },
+    "noData": {
+      "text": "Geen tijdlijngegevens beschikbaar"
+    }
+  },
+  "series": [
+    {
+      "entity": "sensor.omnibattery_daily_operation_timeline",
+      "name": "Zon werkelijk / lopend geschat",
+      "color": "#d6a300",
+      "type": "line",
+      "stroke_width": 2,
+      "extend_to": false,
+      "float_precision": 3,
+      "show": {
+        "legend_value": false,
+        "in_header": false
+      },
+      "data_generator": "const a=entity.attributes||{}, s=a.series||{};\nconst date=a.local_date||entity.state;\nif(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) return [];\nif(Number(a.interval_minutes||15)!==15) return [];\nconst day=new Date(date+'T00:00:00').getTime();\nconst step=900000, now=Date.now();\nconst n=Math.min(96,Number(a.interval_count)||96);\nconst lo=start.getTime(), hi=end.getTime();\nconst num=v=>v==null||String(v).trim()===''||!Number.isFinite(Number(v))?null:Number(v);\nconst pts=[];\nconst KEY=\"solar\";\nfor(let i=0;i<n;i+=4){\n  const t=day+i*step, u=t+3600000;\n  if(t>=now) break;\n  const running=now<u;\n  let energy=0, coverage=0;\n  for(let j=i;j<Math.min(i+4,n);j++){\n    const q=day+j*step;\n    if(q>=now||a.dst_skipped?.[j]) continue;\n    const e=num(s[KEY+'_actual_kwh']?.[j]);\n    const sec=num(s[KEY+'_actual_coverage_s']?.[j]);\n    const elapsed=Math.min(900,(now-q)/1000);\n    if(e===null||e<0||sec===null||sec<=0||sec>elapsed+5) continue;\n    energy+=e; coverage+=Math.min(sec,elapsed);\n  }\n  let value=null;\n  if(running&&coverage>=60) value=energy*3600/coverage;\n  if(!running&&coverage>=3420) value=energy;\n  const stamp=running?now:t+1800000;\n  if(stamp>=lo&&stamp<hi) pts.push([stamp,value]);\n}\nreturn pts;\n",
+      "curve": "straight",
+      "unit": "kWh"
+    },
+    {
+      "entity": "sensor.omnibattery_daily_operation_timeline",
+      "name": "Zon verwacht",
+      "color": "#eab308",
+      "type": "line",
+      "stroke_width": 2,
+      "extend_to": false,
+      "float_precision": 3,
+      "show": {
+        "legend_value": false,
+        "in_header": false
+      },
+      "data_generator": "const a=entity.attributes||{}, s=a.series||{};\nconst date=a.local_date||entity.state;\nif(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) return [];\nif(Number(a.interval_minutes||15)!==15) return [];\nconst day=new Date(date+'T00:00:00').getTime();\nconst step=900000, now=Date.now();\nconst n=Math.min(96,Number(a.interval_count)||96);\nconst lo=start.getTime(), hi=end.getTime();\nconst num=v=>v==null||String(v).trim()===''||!Number.isFinite(Number(v))?null:Number(v);\nconst pts=[];\nconst KEY=\"solar\";\nif(a.stale===true) return [];\nfor(let i=0;i<n;i+=4){\n  const t=day+i*step, u=t+3600000;\n  if(u<=now) continue;\n  let energy=0, valid=0;\n  for(let j=i;j<Math.min(i+4,n);j++){\n    if(a.dst_skipped?.[j]) continue;\n    const v=num(s[KEY+'_forecast_kwh']?.[j]);\n    if(v===null||v<0) continue;\n    energy+=v; valid++;\n  }\n  const stamp=t<now?now:t+1800000;\n  if(stamp>=lo&&stamp<hi) pts.push([stamp,valid===4?energy:null]);\n}\nreturn pts;\n",
+      "curve": "smooth",
+      "unit": "kWh",
+      "stroke_dash": 4
+    },
+    {
+      "entity": "sensor.omnibattery_daily_operation_timeline",
+      "name": "Verbruik werkelijk / lopend geschat",
+      "color": "#2563eb",
+      "type": "line",
+      "stroke_width": 2,
+      "extend_to": false,
+      "float_precision": 3,
+      "show": {
+        "legend_value": false,
+        "in_header": false
+      },
+      "data_generator": "const a=entity.attributes||{}, s=a.series||{};\nconst date=a.local_date||entity.state;\nif(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) return [];\nif(Number(a.interval_minutes||15)!==15) return [];\nconst day=new Date(date+'T00:00:00').getTime();\nconst step=900000, now=Date.now();\nconst n=Math.min(96,Number(a.interval_count)||96);\nconst lo=start.getTime(), hi=end.getTime();\nconst num=v=>v==null||String(v).trim()===''||!Number.isFinite(Number(v))?null:Number(v);\nconst pts=[];\nconst KEY=\"consumption\";\nfor(let i=0;i<n;i+=4){\n  const t=day+i*step, u=t+3600000;\n  if(t>=now) break;\n  const running=now<u;\n  let energy=0, coverage=0;\n  for(let j=i;j<Math.min(i+4,n);j++){\n    const q=day+j*step;\n    if(q>=now||a.dst_skipped?.[j]) continue;\n    const e=num(s[KEY+'_actual_kwh']?.[j]);\n    const sec=num(s[KEY+'_actual_coverage_s']?.[j]);\n    const elapsed=Math.min(900,(now-q)/1000);\n    if(e===null||e<0||sec===null||sec<=0||sec>elapsed+5) continue;\n    energy+=e; coverage+=Math.min(sec,elapsed);\n  }\n  let value=null;\n  if(running&&coverage>=60) value=energy*3600/coverage;\n  if(!running&&coverage>=3420) value=energy;\n  const stamp=running?now:t+1800000;\n  if(stamp>=lo&&stamp<hi) pts.push([stamp,value]);\n}\nreturn pts;\n",
+      "curve": "straight",
+      "unit": "kWh"
+    },
+    {
+      "entity": "sensor.omnibattery_daily_operation_timeline",
+      "name": "Verbruik verwacht",
+      "color": "#60a5fa",
+      "type": "line",
+      "stroke_width": 2,
+      "extend_to": false,
+      "float_precision": 3,
+      "show": {
+        "legend_value": false,
+        "in_header": false
+      },
+      "data_generator": "const a=entity.attributes||{}, s=a.series||{};\nconst date=a.local_date||entity.state;\nif(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) return [];\nif(Number(a.interval_minutes||15)!==15) return [];\nconst day=new Date(date+'T00:00:00').getTime();\nconst step=900000, now=Date.now();\nconst n=Math.min(96,Number(a.interval_count)||96);\nconst lo=start.getTime(), hi=end.getTime();\nconst num=v=>v==null||String(v).trim()===''||!Number.isFinite(Number(v))?null:Number(v);\nconst pts=[];\nconst KEY=\"consumption\";\nif(a.stale===true) return [];\nfor(let i=0;i<n;i+=4){\n  const t=day+i*step, u=t+3600000;\n  if(u<=now) continue;\n  let energy=0, valid=0;\n  for(let j=i;j<Math.min(i+4,n);j++){\n    if(a.dst_skipped?.[j]) continue;\n    const v=num(s[KEY+'_forecast_kwh']?.[j]);\n    if(v===null||v<0) continue;\n    energy+=v; valid++;\n  }\n  const stamp=t<now?now:t+1800000;\n  if(stamp>=lo&&stamp<hi) pts.push([stamp,valid===4?energy:null]);\n}\nreturn pts;\n",
+      "curve": "smooth",
+      "unit": "kWh",
+      "stroke_dash": 4
+    }
+  ],
+  "span": {
+    "start": "day"
+  },
+  "now": {
+    "show": true,
+    "label": "Nu"
+  },
+  "yaxis": [
+    {
+      "min": 0,
+      "decimals": 2
+    }
+  ],
+  "grid_options": {
+    "rows": "auto"
+  }
+}

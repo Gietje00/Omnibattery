@@ -1017,7 +1017,196 @@
     }
   },
   "options": {
+    "abort": {
+      "helpers_missing": "De bestaande YAML-helpers zijn niet beschikbaar. Controleer het package.",
+      "tools_restart": "Controleer de YAML-configuratie en herstart Home Assistant. Open daarna Energiecentrum en Tools.",
+      "tools_cancel": "Geen wijzigingen aangebracht.",
+      "tools_setup_error": "Het energiecentrum is niet volledig geladen. Zie het logboek voor de oorzaak."
+    },
     "step": {
+      "installation": {
+        "title": "Accu’s en faseverdeling",
+        "description": "Gevonden in OmniBattery\n\n{summary}\n\nHuidige virtuele capaciteit {current} kWh. Controleer het totaal voor de simulatie. De volgende stap toont de bronnen.",
+        "data": {
+          "capacity": "Totale virtuele accucapaciteit (kWh)"
+        }
+      },
+      "contract": {
+        "title": "Contractprofielen",
+        "description": "Kies een opgeslagen contract of voeg een nieuw contract toe. Controleer de prijzen in de volgende stap.",
+        "data": {
+          "profile": "Contract"
+        }
+      },
+      "edit_contract": {
+        "title": "Leverancier en tarief",
+        "description": "Gebruik een onafhankelijke bron in €/kWh. Inkoop = bron + opslag. Teruglevering = bron / factor − aftrek. Vul de waarden van je eigen contract in. Bij opslaan wordt dit profiel actief. Controleer daarna beide tariefsensoren.",
+        "data": {
+          "supplier": "Profielnaam",
+          "price": "Prijsbron",
+          "omni_allin_opslag": "Inkoopopslag (€/kWh)",
+          "omni_export_aftrek": "Terugleveraftrek (€/kWh)",
+          "omni_export_btw_factor": "Terugleverfactor",
+          "confirm": "Tarieven gecontroleerd en profiel activeren"
+        }
+      },
+      "install": {
+        "title": "Installatieassistent",
+        "description": "Start de installatieassistent na controle van bronnen en contracttarieven. Validatie, back-up, bestandscontrole, dashboard, import, herberekening, laadplanning en eindcontrole. Bij een fout stopt het plan.\\n\\n{plan}\\n{steps}"
+      },
+      "maintenance": {
+        "title": "Onderhoudsassistent",
+        "description": "Back-up, bestandscontrole, historie-import, kostenherberekening en zelfdiagnose.\\n\\n{plan}\\n{steps}"
+      },
+      "status": {
+        "title": "Actiestatus",
+        "description": "Actie: {current}\\nGestart: {started}\\nWachtrij: {queue}\\nStappenplan: {plan}\\n{steps}\\nLaatste resultaat: {last}\\nOpslagfout: {storage_error}\\n\\nVink vernieuwen uit om terug te gaan. Live status staat op de apparaatpagina.",
+        "data": {
+          "refresh": "Status vernieuwen"
+        }
+      },
+      "history": {
+        "title": "Actiegeschiedenis",
+        "description": "{history}\\n\\nBevestig om terug te gaan."
+      },
+      "dashboard": {
+        "title": "Dashboard en databestanden",
+        "description": "Kies één actie. Bijwerken maakt een back-up; herstellen weigert gewijzigde dashboards. Bevestig je keuze.",
+        "data": {
+          "action": "Actie"
+        }
+      },
+      "tariffs": {
+        "title": "Stroomtarieven",
+        "description": "Wijzig de bestaande helpers. Dit kan de originele OmniBattery-prijsplanning beïnvloeden. Vaste prijzen zijn alleen simulatie.",
+        "data": {
+          "omni_allin_opslag": "Inkoopopslag €/kWh",
+          "omni_export_aftrek": "Terugleveraftrek €/kWh",
+          "omni_export_btw_factor": "Terugleverfactor",
+          "omni_archief_buy": "Vaste inkoopprijs €/kWh",
+          "omni_archief_sell": "Vaste terugleverprijs €/kWh",
+          "omni_archief_fee": "Verschil vaste maandkosten €"
+        }
+      },
+      "battery": {
+        "title": "Virtuele accu",
+        "description": "Alleen simulatie; geen wijziging aan de echte accu.",
+        "data": {
+          "omni_archief_capacity": "Capaciteit kWh",
+          "omni_archief_minimum": "Minimum SOC %",
+          "omni_archief_maximum": "Maximum SOC %",
+          "omni_archief_charge": "Laadvermogen kW",
+          "omni_archief_discharge": "Ontlaadvermogen kW",
+          "omni_archief_efficiency": "Round-trip rendement",
+          "omni_archief_stock_value": "Voorraadwaarde €/kWh"
+        }
+      },
+      "solar": {
+        "title": "Zonnefallback",
+        "description": "Opt-in Open-Meteo gebruikt HA-locatie en PV-capaciteit. Indicatieve prognose, stuurt de accu niet aan.",
+        "data": {
+          "omni_tools_pv_kwp": "PV-capaciteit kWp",
+          "omni_tools_pv_factor": "PV-modelrendement",
+          "omni_tools_solar_enabled": "Fallback inschakelen"
+        }
+      },
+      "automatic": {
+        "title": "Automatisch onderhoud",
+        "description": "Dagelijkse back-up blijft standaard aan. Wekelijkse import en eenmalige dashboardupdate per versie zijn optioneel. Geen automatisch herstel.",
+        "data": {
+          "auto_backup": "Dagelijkse back-up",
+          "auto_import": "Wekelijkse historie-import",
+          "auto_dashboard": "Dashboard automatisch bijwerken per versie"
+        }
+      },
+      "sources": {
+        "title": "Bronentiteiten",
+        "description": "Selecteer de juiste lokale sensoren. De originele OmniBattery-configuratie wordt niet aangepast. Bevestig je tarieven in het dashboard.",
+        "data": {
+          "price": "Dynamische prijsbron (EUR/kWh)",
+          "grid": "P1-netvermogen (positief = afname)",
+          "load": "Huisverbruik",
+          "pv": "Zonneproductie",
+          "stock": "Opgeslagen accu-energie"
+        }
+      },
+      "outage": {
+        "title": "Stroomstoring / noodbedrijf",
+        "description": "Kies een betrouwbare lokale binary_sensor die echte netstatus meet. Unknown/unavailable en 0 W gelden niet als storing. Maak eerst eigen scripts via Home Assistant; alleen geselecteerde scripts worden uitgevoerd. Herstel is opt-in. Simulatie schakelt niets.",
+        "data": {
+          "outage_enabled": "Automatisch noodbedrijf inschakelen",
+          "outage_source": "Netstatussensor",
+          "outage_when": "Sensorstatus die een stroomstoring betekent",
+          "outage_delay": "Bevestigingstijd storing (s)",
+          "outage_recovery_delay": "Stabiele netstroom vóór herstel (s)",
+          "outage_load": "Optionele noodstroom-vermogenssensor",
+          "outage_level1": "SOC-niveau 1 (%)",
+          "outage_level2": "SOC-niveau 2 (%)",
+          "outage_level3": "SOC-niveau 3 (%)",
+          "outage_script_start": "Script bij begin storing",
+          "outage_script_level1": "Script bij SOC-niveau 1",
+          "outage_script_level2": "Script bij SOC-niveau 2",
+          "outage_script_level3": "Script bij SOC-niveau 3",
+          "outage_script_recovery": "Script bij stabiel netherstel"
+        }
+      },
+      "tools_menu": {
+        "title": "Energiecentrum en Tools",
+        "description": "Huidige actie: {current} · wachtrij: {queued}\\n\\nStappenplan: {plan}\\n{steps}",
+        "menu_options": {
+          "installation": "Accu’s en faseverdeling",
+          "contract": "Contractprofielen",
+          "install": "Installatieassistent",
+          "maintenance": "Onderhoudsassistent",
+          "status": "Actiestatus en wachtrij",
+          "history": "Actiegeschiedenis",
+          "dashboard": "Dashboard en databestanden",
+          "tariffs": "Stroomtarieven",
+          "battery": "Virtuele accu",
+          "solar": "Zonneprognose",
+          "automatic": "Automatisch onderhoud",
+          "sources": "Bronentiteiten",
+          "outage": "Stroomstoring / noodbedrijf"
+        }
+      },
+      "tools": {
+        "title": "Energiecentrum en Tools",
+        "description": "{previous}. Voeg dashboard, archief, tarieven en onderhoud toe aan deze installatie. Maak eerst een volledige Home Assistant-back-up. OmniBattery maakt of migreert de standaardpackages, bewaart een reservekopie in omnibattery/migration_backups en schakelt de losse Tools uit indien aanwezig. Controleer daarna de YAML en herstart Home Assistant. Verwijder de oude installatie nog niet.",
+        "data": {
+          "confirm": "Energiecentrum toevoegen en zo nodig de losse Tools overnemen"
+        }
+      },
+      "site_vehicle": {
+        "title": "Vehicle and overnight charging",
+        "description": "Start in shadow mode. Auto operates the Ratio and excludes charging from ordinary battery demand. Keep local load balancing enabled. Use the actual phases. The target is energy at the plug. Leave the price source empty to use OmniBattery dynamic prices.",
+        "data": {
+          "mode": "Control mode",
+          "power": "Charger power in W",
+          "plug": "Vehicle plugged in",
+          "switch": "Ratio charging switch",
+          "price": "All-in price with raw_today and raw_tomorrow (optional)",
+          "phases": "Actual vehicle phases",
+          "amps": "Maximum charging current per phase in A (planning only)",
+          "target": "AC energy per session in kWh",
+          "start": "Earliest grid start",
+          "departure": "Departure",
+          "priority": "Priority (car or battery)",
+          "solar": "Use solar surplus before window",
+          "late": "Allow unpriced charging near deadline",
+          "confirm": "I verified phases, local load balancing, current limits and exclusive control"
+        }
+      },
+      "site_meter": {
+        "title": "Secondary grid meter",
+        "description": "Start with compare. Only an independent local signed grid sensor is suitable. After qualification, fallback may cover up to ten minutes of primary meter loss. Phase current sensors remain independent.",
+        "data": {
+          "mode": "Mode (off, compare or fallback)",
+          "meter": "Independent local grid sensor in W or kW",
+          "invert": "Invert secondary meter",
+          "tolerance": "Maximum difference in W",
+          "confirm": "Both local meters measure the same grid connection with verified direction"
+        }
+      },
       "remove_battery": {
         "title": "Batterie entfernen",
         "description": "Wähle die zu entfernende Batterie. Ihr Gerät und ihre Entitäten werden gelöscht und die Integration neu geladen.",
@@ -1054,6 +1243,9 @@
         "title": "Omnibattery neu konfigurieren",
         "description": "Wählen Sie den Abschnitt aus, den Sie konfigurieren möchten.",
         "menu_options": {
+          "tools": "Energiecentrum en Tools",
+          "site_vehicle": "Vehicle and overnight charging",
+          "site_meter": "Secondary grid meter",
           "sensors": "Sensoren",
           "batteries": "Batterien",
           "time_slots": "Zeitfenster",
@@ -1733,6 +1925,18 @@
       }
     },
     "error": {
+      "invalid_price": "Kies een onafhankelijke bron in €/kWh met raw_today, start, end en value.",
+      "contract_confirm": "Bevestig de waarden en kies een unieke naam.",
+      "busy_or_missing": "Er loopt al onderhoud of de actie is nog niet beschikbaar. Controleer Actiestatus.",
+      "invalid_limits": "Controleer de minimum- en maximumwaarden.",
+      "settings_failed": "Instellingen niet bevestigd. Controleer de helpers en actiestatus.",
+      "tools_install_failed": "Voorbereiding mislukt. Controleer de packages en het logboek. Laat de losse installatie staan.",
+      "site_source": "Check source and unit.",
+      "site_window": "Start and departure must differ.",
+      "site_confirm": "Verify and confirm first.",
+      "site_ratio": "Choose all three entities from the same Ratio EV Charging device.",
+      "site_phases": "Enable phase protection and configure phase sensors, limits and physical battery phases first.",
+      "site_exclusion": "Requires one enabled 100% exclusion or a free slot.",
       "invalid_mac": "Das sieht nicht wie eine MAC-Adresse aus. Erwartet werden sechs Paare hexadezimaler Ziffern, zum Beispiel dc:04:5a:14:6b:33.",
       "cannot_connect": "Verbindung zur Batterie nicht möglich. Überprüfen Sie die IP-Adresse und dass die Batterie im Netzwerk erreichbar ist.",
       "hoymiles_no_power_ctrl": "Diese MQTT-Geräte-ID sendet Telemetrie, aber keine Leistungssteuerung. In einem gekoppelten Hoymiles-System ist nur der Master steuerbar: Füge die Geräte-ID des Masters einmal hinzu, nicht die des Slaves.",

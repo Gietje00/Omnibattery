@@ -1,0 +1,92 @@
+# Opslaan als /config/packages/omnibattery_laadplanning_status.yaml
+# Alleen status en herberekening; wijzigt geen prijsinstellingen of accuregeling.
+# Vereist het bestaande OmniBattery button- en binary_sensor-entity.
+input_text:
+  omni_laadplanning_verzoek:
+    name: OmniBattery laadplanning verzoekregistratie
+    max: 100
+    # Geen initial: herstel het laatste verzoek bij een herstart.
+
+script:
+  omni_laadplanning_herberekenen:
+    alias: OmniBattery laadplanning herberekenen
+    icon: mdi:refresh
+    description: Start een evaluatie en wacht op een werkelijk nieuwe evaluatietijd.
+    mode: single
+    max_exceeded: silent
+    sequence:
+      - variables:
+          vorige_evaluatie: >-
+            {{ as_timestamp(state_attr('binary_sensor.omnibattery_predictive_charging_active', 'evaluation_time'), 0) }}
+          aangevraagd_op: "{{ as_timestamp(now()) | int }}"
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.omni_laadplanning_verzoek
+        data:
+          value: "{{ vorige_evaluatie }}|{{ aangevraagd_op }}"
+      - action: button.press
+        target:
+          entity_id: button.omnibattery_reevaluate_dynamic_pricing
+        continue_on_error: true
+      - wait_template: >-
+          {% set t = as_timestamp(state_attr('binary_sensor.omnibattery_predictive_charging_active', 'evaluation_time'), 0) %}
+          {{ states('binary_sensor.omnibattery_predictive_charging_active') not in ['unknown','unavailable']
+             and t > (vorige_evaluatie | float(0))
+             and t >= (aangevraagd_op | float(0)) }}
+        timeout: '00:02:00'
+        continue_on_timeout: true
+      - if:
+          - condition: template
+            value_template: "{{ wait.completed }}"
+        then:
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.omni_laadplanning_verzoek
+            data:
+              value: idle
+        # Bij een time-out blijft het verzoek geregistreerd. De sensor meldt
+        # Niet bevestigd totdat er alsnog een nieuwere evaluatie verschijnt.
+
+template:
+  - sensor:
+      - name: Omni laadplanning status
+        unique_id: omni_laadplanning_status_v1
+        default_entity_id: sensor.omni_laadplanning_status
+        state: >-
+          {% set src = 'binary_sensor.omnibattery_predictive_charging_active' %}
+          {% set t = as_timestamp(state_attr(src, 'evaluation_time'), 0) %}
+          {% set req = states('input_text.omni_laadplanning_verzoek').split('|') %}
+          {% set geldig = states(src) not in ['unknown','unavailable'] and t > 0 %}
+          {% set bevestigd = req | length == 2 and geldig and t > (req[0] | float(0)) and t >= (req[1] | float(0)) %}
+          {% if is_state('script.omni_laadplanning_herberekenen', 'on') %}
+            Berekenen…
+          {% elif req | length == 2 and not bevestigd %}
+            Niet bevestigd
+          {% elif states('script.omni_laadplanning_herberekenen') in ['unknown','unavailable'] %}
+            Niet beschikbaar
+          {% elif not geldig %}
+            Onbekend
+          {% elif not is_number(states('sensor.omnibattery_inkoopprijs')) or not is_number(states('sensor.omnibattery_terugleverprijs')) or not (state_attr('sensor.omnibattery_inkoopprijs','raw_today') or []) or not (state_attr('sensor.omnibattery_terugleverprijs','raw_today') or []) %}
+            Prijsdata ontbreekt
+          {% else %}
+            Laatst berekend
+          {% endif %}
+        icon: >-
+          {% set s = this.state if this is defined and this is not none else 'unknown' %}
+          {% if s == 'Berekenen…' %}mdi:progress-clock
+          {% elif s == 'Laatst berekend' %}mdi:check-circle-outline
+          {% elif s in ['Niet bevestigd','Prijsdata ontbreekt','Niet beschikbaar'] %}mdi:alert-circle-outline
+          {% else %}mdi:clock-question-outline{% endif %}
+        attributes:
+          last_evaluation_local: >-
+            {% set t = as_timestamp(state_attr('binary_sensor.omnibattery_predictive_charging_active','evaluation_time'), 0) %}
+            {{ t | timestamp_custom('%d-%m-%Y %H:%M:%S', true) if t > 0 else 'Nog niet bekend' }}
+          evaluation_time: >-
+            {{ state_attr('binary_sensor.omnibattery_predictive_charging_active','evaluation_time') }}
+          request_time_local: >-
+            {% set r = states('input_text.omni_laadplanning_verzoek').split('|') %}
+            {{ (r[1] | float(0)) | timestamp_custom('%d-%m-%Y %H:%M:%S', true) if r | length == 2 and (r[1] | float(0)) > 0 else 'Geen openstaand verzoek' }}
+          price_status: >-
+            {% if is_number(states('sensor.omnibattery_inkoopprijs')) and is_number(states('sensor.omnibattery_terugleverprijs')) and (state_attr('sensor.omnibattery_inkoopprijs','raw_today') or []) and (state_attr('sensor.omnibattery_terugleverprijs','raw_today') or []) %}Beschikbaar{% else %}Onvolledig of niet beschikbaar{% endif %}
+          uitleg: >-
+            Een nieuwe evaluation_time bevestigt een evaluatie, niet noodzakelijk een nieuwe laadopdracht. Ook automatische evaluaties worden weergegeven. Zonder nieuwe evaluatietijd binnen twee minuten na button.press wordt het verzoek niet bevestigd.

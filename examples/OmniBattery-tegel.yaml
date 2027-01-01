@@ -1,0 +1,215 @@
+type: custom:button-card
+section_mode: true
+grid_options:
+  columns: 12
+  rows: auto
+entity: sensor.omnibattery_system_soc
+triggers_update:
+  - sensor.omni_tools_accustatus
+show_name: false
+show_icon: false
+show_state: false
+tap_action:
+  action: navigate
+  navigation_path: |
+    [[[
+      const fallback = '/dashboard-omnibattery/vandaag';
+      const normalize = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      const matches = Object.values(hass.panels || {}).filter(p =>
+        p.component_name === 'lovelace' && p.url_path &&
+        (normalize(p.title).includes('omnibattery') ||
+         normalize(p.url_path).includes('omnibattery'))
+      );
+      return matches.length === 1
+        ? '/' + matches[0].url_path + '/vandaag'
+        : fallback;
+    ]]]
+hold_action:
+  action: none
+double_tap_action:
+  action: none
+styles:
+  card:
+    - padding: 12px
+    - box-sizing: border-box
+    - border-radius: 16px
+  grid:
+    - grid-template-areas: '"body"'
+    - grid-template-columns: minmax(0, 1fr)
+    - grid-template-rows: auto
+    - width: 100%
+    - justify-items: stretch
+    - align-items: center
+  custom_fields:
+    body:
+      - width: 100%
+      - min-width: 0
+      - justify-self: stretch
+      - text-align: left
+extra_styles: |
+  :host {
+    display: block !important;
+    width: 100% !important;
+    max-width: none !important;
+    min-width: 0 !important;
+  }
+  .omni-fill {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+  }
+  @keyframes omni-flow {
+    from { transform: translateX(-100%); }
+    to   { transform: translateX(400%); }
+  }
+  .omni-fill.omni-in::after,
+  .omni-fill.omni-out::after {
+    content: "";
+    position: absolute;
+    top: 1px;
+    bottom: 1px;
+    left: 0;
+    width: 25%;
+    border-radius: 8px;
+    pointer-events: none;
+    background: linear-gradient(var(--omni-angle, 90deg),
+      rgba(255,255,255,0),
+      rgba(255,255,255,.24) 35%,
+      rgba(255,255,255,.92) 80%,
+      rgba(255,255,255,1));
+    animation: omni-flow var(--omni-duration) linear var(--omni-delay) infinite;
+  }
+  .omni-fill.omni-out::after {
+    --omni-angle: 270deg;
+    animation-direction: reverse;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .omni-fill.omni-in::after,
+    .omni-fill.omni-out::after {
+      content: none;
+      animation: none;
+    }
+  }
+custom_fields:
+  body: |
+    [[[
+      const numeric = v => v == null || String(v).trim() === '' ||
+        !Number.isFinite(Number(v)) ? null : Number(v);
+      const raw = numeric(states['sensor.omnibattery_system_soc']?.state);
+      const soc = raw !== null && raw >= 0 && raw <= 100 ? raw : null;
+      const live = states['sensor.omni_tools_accustatus'];
+      const watts = numeric(live?.attributes?.vermogen_w);
+      const fmt = n => Math.round(n).toLocaleString('nl-NL');
+
+      let color = '#3b82f6';
+      let icon = 'mdi:battery';
+      let status = 'In rust';
+      let flow = '';
+
+      if (soc === null) {
+        color = '#9ca3af';
+        icon = 'mdi:battery-unknown';
+        status = 'Accupercentage onbekend';
+      } else if (live?.state === 'Laden' && watts > 0) {
+        color = '#22a06b';
+        icon = 'mdi:battery-charging';
+        status = 'Laden met ' + fmt(watts) + ' W';
+        flow = 'omni-in';
+      } else if (live?.state === 'Ontladen' && watts > 0) {
+        color = '#f97316';
+        icon = 'mdi:battery-minus';
+        status = 'Ontladen met ' + fmt(watts) + ' W';
+        flow = 'omni-out';
+      } else if (live?.state === 'Accu omzeild' && watts > 0) {
+        color = '#ca8a04';
+        icon = 'mdi:weather-sunny';
+        status = 'Accu omzeild · ' + fmt(watts) + ' W zon';
+      } else if (live?.state === 'Vasthouden') {
+        color = '#d97706';
+        icon = 'mdi:battery-clock';
+        status = 'Vasthouden voor duurdere uren';
+      } else if (live?.state !== 'In rust') {
+        color = '#9ca3af';
+        icon = 'mdi:battery-unknown';
+        status = 'Accustatus onbekend';
+      }
+      if (soc !== null && soc < 15) color = '#dc2626';
+
+      const percentage = soc === null ? '—' : fmt(soc) + '%';
+      if (!soc) flow = '';
+      // Bij een nieuwe vermogensmeting loopt het streepje door op dezelfde plek.
+      const duration = 2400;
+      const delay = flow ? -(Date.now() % duration) : 0;
+
+      return `
+        <div style="
+          display:flex;
+          align-items:center;
+          gap:12px;
+          width:100%;
+          box-sizing:border-box;
+        ">
+          <div style="
+            display:flex;
+            align-items:center;
+            justify-content:center;
+            flex:0 0 42px;
+            height:42px;
+            border-radius:12px;
+            background:${color}22;
+            color:${color};
+          ">
+            <ha-icon icon="${icon}"
+              style="--mdc-icon-size:26px;">
+            </ha-icon>
+          </div>
+
+          <div style="min-width:0;flex:1;">
+            <div style="
+              font-size:15px;
+              font-weight:650;
+              line-height:20px;
+            ">OmniBattery</div>
+
+            <div style="
+              font-size:12px;
+              line-height:17px;
+              color:var(--secondary-text-color);
+              white-space:normal;
+            ">${status}</div>
+          </div>
+
+          <div style="
+            font-size:24px;
+            font-weight:700;
+            color:${color};
+            white-space:nowrap;
+          ">${percentage}</div>
+
+          <ha-icon icon="mdi:chevron-right" style="
+            --mdc-icon-size:18px;
+            color:var(--secondary-text-color);
+            flex:none;
+          "></ha-icon>
+        </div>
+
+        <div style="
+          margin-top:10px;
+          height:7px;
+          width:100%;
+          border-radius:8px;
+          background:var(--divider-color,rgba(128,128,128,.25));
+          overflow:hidden;
+        ">
+          <div class="omni-fill ${flow}" style="
+            --omni-duration:${duration}ms;
+            --omni-delay:${delay}ms;
+            height:100%;
+            width:${soc === null ? 0 : soc}%;
+            background:${color};
+            border-radius:8px;
+            transition:width .3s ease;
+          "></div>
+        </div>
+      `;
+    ]]]

@@ -59,14 +59,14 @@ Home Assistant Community Store (HACS) is the recommended installation method.
 
 1. Use the button below to add the repository to HACS.
 
-    [![Add Omnibattery to HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=ffunes&repository=Omnibattery&category=integration)
+    [![Add Omnibattery to HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Gietje00&repository=Omnibattery&category=integration)
 
 2. In HACS, search for **Omnibattery** and select **Download**.
 3. Restart Home Assistant when HACS asks you to.
 
 ## Install manually
 
-1. Download the zip file from the [latest Omnibattery release](https://github.com/ffunes/Omnibattery/releases).
+1. Download the zip file from the [latest Omnibattery release](https://github.com/Gietje00/Omnibattery/archive/refs/heads/main.zip).
 2. Extract the `omnibattery` folder into your Home Assistant `custom_components` directory.
 3. Confirm the resulting path is `custom_components/omnibattery/manifest.json`.
 4. Restart Home Assistant.

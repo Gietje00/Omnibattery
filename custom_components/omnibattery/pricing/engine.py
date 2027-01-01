@@ -4677,6 +4677,13 @@ class PricingManager:
                     shown_intervals = cap_battery_drain(
                         shown_intervals, discharge_limit_w / 1000.0
                     )
+            site = getattr(self._controller, "_site", None)
+            if site is not None and site.auto and site.slots and site.ev.get("priority") != "battery":
+                intervals = site.grid_intervals(intervals)
+                shown_intervals = site.grid_intervals(shown_intervals)
+                decision_data["ev_reserved_kwh"] = round(
+                    sum(s.hours() for s in site.slots) * site.kw, 3
+                )
             # Peak shaving's SOC band is a peak reserve, not normal-load
             # energy (#627). While it already holds the battery the intervals
             # above carry only the load over the limit, which that band covers.

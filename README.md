@@ -1,4 +1,14 @@
-# Omnibattery for Home Assistant
+# OmniBattery 3.0 voor Home Assistant
+
+[**Installeren en overstappen (Nederlands)**](https://github.com/Gietje00/Omnibattery/blob/main/INSTALLATIE-NL.md) · [**Toevoegen aan HACS**](https://my.home-assistant.io/redirect/hacs_repository/?owner=Gietje00&repository=Omnibattery&category=integration)
+
+Deze versie van Gietje00 combineert OmniBattery en OmniBattery Tools. Eén HACS-download bevat de accuregeling, het energiecentrum, kostenarchief, onderhoud, noodbedrijf, contractprofielen en optionele sturing van een Ratio-laadpaal. De nieuwe functies worden pas actief na configuratie. De koppelingen met externe apparatuur en tarieven blijven afzonderlijk nodig.
+
+- **Nieuwe installatie** — voeg na installatie je accu’s toe en open **Omnibattery → Configureren → Energiecentrum en Tools**.
+- **Bestaande installatie** — maak eerst een volledige back-up. Laat de losse Tools staan en volg de [overstapgids](https://github.com/Gietje00/Omnibattery/blob/main/INSTALLATIE-NL.md#overstappen-van-de-losse-omnibattery-tools). Controleer de YAML en herstart Home Assistant na de overstap.
+- **Laadpaal** — gebruik eerst de schaduwmodus. Automatische bediening vraagt expliciete bevestiging, actuele fasegegevens en onafhankelijke lokale beveiliging.
+
+This fork integrates the optional energy centre and archive into the existing config entry. It builds on the original [Omnibattery project by ffunes and contributors](https://github.com/ffunes/Omnibattery). The upstream feature overview follows.
 
 ![Logo](assets/logo-github.png)
 
@@ -73,13 +83,13 @@ Full documentation (configuration, features, entities, troubleshooting) is avail
 
 **HACS (Recommended)**
 
-[![Open your Home Assistant instance and add a custom repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=ffunes&repository=Omnibattery&category=integration)
+[![Open your Home Assistant instance and add a custom repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Gietje00&repository=Omnibattery&category=integration)
 
 Search for "Omnibattery", install, and restart Home Assistant.
 
 **Manual**
 
-Download the release zip, extract the `omnibattery` folder, copy it to your Home Assistant `custom_components` directory, and restart.
+Download the [source zip](https://github.com/Gietje00/Omnibattery/archive/refs/heads/main.zip), copy the whole `custom_components/omnibattery` folder including `tools` to your Home Assistant `custom_components` directory, and restart.
 
 ### Upgrading from Marstek Venus Energy Manager
 
