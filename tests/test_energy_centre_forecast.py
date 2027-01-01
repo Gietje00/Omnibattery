@@ -193,7 +193,10 @@ async def test_contract_rollback():
     ]
 
 
-async def test_floor_ha_live_and_both_days(tmp_path):
+async def test_floor_ha_live_and_both_days(tmp_path, request):
+    # Home Assistant changes its process-wide timezone, including other tests.
+    previous = dt_util.DEFAULT_TIME_ZONE
+    request.addfinalizer(lambda: dt_util.set_default_time_zone(previous))
     hass = HomeAssistant(str(tmp_path))
     await hass.config.async_set_time_zone(ZONE.key)
     today = dt_util.now().date()
@@ -230,3 +233,30 @@ async def test_floor_ha_live_and_both_days(tmp_path):
     put("input_boolean.omni_tools_fresh_install", "on")
     put(CONFIRMED, "off")
     assert not render(sell["availability"])
+
+
+def test_repeated_night_load_is_learned_once_without_a_charger():
+    """Only total measured demand is provided. No EV telemetry or extra session."""
+    from tests.test_consumption_profile import ProfileDay, _profile
+
+    today = datetime(2027, 1, 1, tzinfo=ZONE).date()
+
+    def forecast(days, energy):
+        history = {}
+        for i in range(1, days + 1):
+            day = today - timedelta(days=i)
+            load = [0.1] * 96
+            load[4:12] = [0.1 + energy / 8] * 8
+            history[day] = ProfileDay(day, load, [900] * 96, complete=True)
+        tracker = _profile(history)
+        tracker._hass.config.time_zone = ZONE.key
+        tracker._today = lambda: today
+        return tracker.forecast_for_date(today + timedelta(days=1))
+
+    assert not forecast(6, 10).mature
+    baseline, with_car = forecast(7, 0), forecast(7, 10)
+    assert baseline.mature and with_car.mature
+    assert with_car.energy_kwh - baseline.energy_kwh == pytest.approx(10)
+    assert sum(with_car.intervals_kwh[4:12]) - sum(
+        baseline.intervals_kwh[4:12]
+    ) == pytest.approx(10)
