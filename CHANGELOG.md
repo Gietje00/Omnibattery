@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.1.0] - 2027-01-01
+
+- Eén gezamenlijke schakelaar voor Marstek-accu’s met controle van de netmeting, beschikbare accu’s en terugmelding per accu. Een mislukte overname leidt tot een poging tot vrijgave. Onbevestigde vrijgaven blijven zichtbaar, ook na een herstart.
+- Het Energiecentrum vergelijkt de verwachte accustand bij P1-regeling en dynamische prijzen. Deze simulatie staat los van opdrachten en biedt optioneel 8, 10 of 12 kWh extra autolading.
+- De proef markeert ontbrekende of onbevestigde gegevens. Een nachtelijke restwaarde van een Growatt-totaalsensor wordt bij twee stille PV-ingangen uitgefilterd voor het verbruiksprofiel en de actuele huisbalans.
+- De uitbreiding van het beheerde dashboard bewaart de eerdere indeling in het lokale dashboardarchief. Bestaande keuzes voor accubediening, prijssturing en de laadpaal blijven behouden.
+
 ## [3.0.2] - 2027-01-01
 
 - Het [optionele Nederlandse Nord Pool-package](examples/omnibattery_nordpool_nl.yaml) levert kale kwartierprijzen en uurprijzen inclusief 21% btw. Leveranciersopslag en energiebelasting blijven afzonderlijk instelbaar. Controleer het contract voor activering.

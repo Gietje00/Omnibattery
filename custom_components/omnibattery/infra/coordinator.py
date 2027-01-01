@@ -1026,7 +1026,7 @@ class MarstekVenusDataUpdateCoordinator(DataUpdateCoordinator):
                 raise HomeAssistantError(f"{self.name}: check the current and limit for {self.phase}")
 
     async def async_set_rs485_from_user(self, enable: bool) -> None:
-        """Serialize consent per battery. Only the device switch may opt in."""
+        """Serialize explicit consent with any concurrent fleet transition."""
         async with self.rs485_transition_lock:
             if not enable:
                 async with self.lock:
@@ -1041,9 +1041,34 @@ class MarstekVenusDataUpdateCoordinator(DataUpdateCoordinator):
                     if await self.driver.get_rs485_control() is not False:
                         raise HomeAssistantError(f"RS485 control could not be verified as disabled for {self.name}")
                     self._release_pending = False
+                    if self._config_entry and any(b.get("fleet_release_pending") for b in self._config_entry.data.get("batteries", ())):
+                        self.set_rs485_user_disabled(True)
             else:
+                if self._release_pending:
+                    raise HomeAssistantError(f"{self.name}: confirm release before enabling control")
                 await self._activate_rs485_from_user()
         await self.async_request_refresh()
+
+    async def _prepare_rs485_locked(self) -> None:
+        """Verify and configure the register without granting write permission."""
+        self._check_meter_before_control()
+        if self.driver.on_backup_power(self.data or {}):
+            raise HomeAssistantError(f"{self.name}: battery is supplying backup power")
+        if not (0 <= self.min_soc < self.max_soc <= 100
+                and self.effective_max_charge_power > 0 and self.effective_max_discharge_power > 0):
+            raise HomeAssistantError(f"{self.name}: check the configured battery limits")
+        if not await self.driver.set_rs485_control(True):
+            raise HomeAssistantError(f"Unable to enable RS485 control for {self.name}")
+        if await self.driver.get_rs485_control() is not True:
+            raise HomeAssistantError(f"RS485 control could not be verified for {self.name}")
+        # Clear stale force/target registers before the first control cycle.
+        if not await self.driver.standby() or not await self.driver.apply_config(
+            max_soc_pct=self.max_soc, min_soc_pct=self.min_soc,
+            max_charge_power_w=self.effective_max_charge_power,
+            max_discharge_power_w=self.effective_max_discharge_power,
+        ):
+            raise HomeAssistantError(f"{self.name}: battery configuration failed")
+        self._check_meter_before_control()
 
     async def _activate_rs485_from_user(self) -> None:
         """Keep automatic writes locked out until the device confirms activation."""
@@ -1064,18 +1089,7 @@ class MarstekVenusDataUpdateCoordinator(DataUpdateCoordinator):
                     and self.effective_max_charge_power > 0 and self.effective_max_discharge_power > 0):
                 raise HomeAssistantError(f"{self.name}: check the configured battery limits")
             try:
-                if not await self.driver.set_rs485_control(True):
-                    raise HomeAssistantError(f"Unable to enable RS485 control for {self.name}")
-                if await self.driver.get_rs485_control() is not True:
-                    raise HomeAssistantError(f"RS485 control could not be verified for {self.name}")
-                # Clear stale force/target registers before the first control cycle.
-                if not await self.driver.standby() or not await self.driver.apply_config(
-                    max_soc_pct=self.max_soc, min_soc_pct=self.min_soc,
-                    max_charge_power_w=self.effective_max_charge_power,
-                    max_discharge_power_w=self.effective_max_discharge_power,
-                ):
-                    raise HomeAssistantError(f"{self.name}: battery configuration failed")
-                self._check_meter_before_control()
+                await self._prepare_rs485_locked()
                 self.set_rs485_user_disabled(False)
                 self._release_pending = False
             finally:
@@ -1104,6 +1118,8 @@ class MarstekVenusDataUpdateCoordinator(DataUpdateCoordinator):
             if (battery.get("host") == self.host and battery.get("port") == self.port
                     and battery.get("slave_id", 1) == self.slave_id):
                 battery["rs485_user_disabled"] = value
+                if not self._release_pending:
+                    battery.pop("fleet_release_pending", None)
                 break
         else:
             raise HomeAssistantError(f"{self.name}: device configuration changed, reload before switching")

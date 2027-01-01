@@ -103,6 +103,12 @@ async def async_setup_entry(
             if coordinator.traits.supports_voltage_taper:
                 entities.append(BatteryFullChargeVoltageTaperSwitch(hass, entry, controller, coordinator))
 
+    if controller:
+        from .fleet_control import FleetControl
+
+        if FleetControl.supported(entry, coordinators):
+            entities.append(FleetControl(entry, coordinators))
+
     # Add manual mode switch (system-level, always present)
     if controller:
         entities.append(ManualModeSwitch(hass, entry, controller))

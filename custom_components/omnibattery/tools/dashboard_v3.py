@@ -400,7 +400,11 @@ De controle wijzigt geen historische waarden. Gebruik gelijke meetperioden en co
         ):
             g.insert(0, card)
     add_site_views(views)
-    return refine_live(cfg)
+    if __package__:
+        from .dashboard_preview import add_preview
+    else:
+        from dashboard_preview import add_preview
+    return add_preview(refine_live(cfg))
 
 
 def default_dashboard():

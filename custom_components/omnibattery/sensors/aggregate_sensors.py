@@ -706,7 +706,9 @@ class MarstekVenusAggregateSensor(RestoreEntity, SensorEntity):
 
         solar_eid = data.get(CONF_SOLAR_PRODUCTION_SENSOR)
         if solar_eid:
-            solar_w = self._read_power_w(solar_eid)
+            from ..pv_check import night_residual
+
+            solar_w = 0.0 if night_residual(self.hass, solar_eid) else self._read_power_w(solar_eid)
             if solar_w is not None:
                 total += solar_w
 

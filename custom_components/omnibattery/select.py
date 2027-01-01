@@ -109,6 +109,10 @@ async def async_setup_entry(
         from .pricing.comparison_entities import OptimizerModeSelect
         entities.append(OptimizerModeSelect(hass, entry, controller))
 
+    if hass.data.get("omnibattery_tools_owner") == entry.entry_id and entry.data.get("site_vehicle"):
+        from .tools.preview_select import PreviewSelect
+        entities.append(PreviewSelect())
+
     async_add_entities(entities)
 
 

@@ -988,6 +988,10 @@ class ConsumptionTracker:
 
     def _read_power_kw(self, entity_id: str) -> Optional[float]:
         """Read a power entity and return its value in kW, or None if unusable."""
+        from ..pv_check import night_residual
+
+        if night_residual(self._hass, entity_id):
+            return 0.0
         if is_omnibattery_solar_entity(self._hass, entity_id):
             if not getattr(self, "_solar_self_reference_warned", False):
                 _LOGGER.error(

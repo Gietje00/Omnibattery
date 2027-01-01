@@ -2,10 +2,11 @@
 Existing storage dashboards always win. No direct writes to .storage.
 """
 
-from pathlib import Path
 import json
-from .maintenance import atomic
+from pathlib import Path
+
 from .dashboard_v3 import default_dashboard
+from .maintenance import atomic
 
 PATH = "dashboard-omnibattery"
 
@@ -14,26 +15,77 @@ def managed_path(root):
     return Path(root) / "omnibattery" / "dashboards" / "managed.json"
 
 
-def create_file(root, controls=()):
-    """Expose the actual per-device switches only on a fresh managed dashboard."""
+def create_file(root, controls=(), ids=None):
+    """Keep local cards. Prefer the verified group switch when it is registered."""
     path = managed_path(root)
-    if not path.exists():
-        cfg = default_dashboard()
+    from .dashboard_preview import MASTER, add_preview, bind_entities
+
+    def show_group(cfg):
+        master = (ids or {}).get(MASTER)
+        if not master or not controls:
+            return
+        # Only the standard card created by this integration gets a fallback rule.
+        for view in cfg["views"]:
+            if view.get("path") != "omni-accus":
+                continue
+            for section in view.get("sections", []):
+                for card in section.get("cards", []):
+                    if (
+                        card.get("type") == "entities"
+                        and card.get("title") == "OmniBattery-regeling per accu"
+                        and card.get("entities") == list(controls)
+                        and "visibility" not in card
+                    ):
+                        card["visibility"] = [
+                            {
+                                "condition": "state",
+                                "entity": master,
+                                "state": "unavailable",
+                            }
+                        ]
+
+    if path.exists() and not path.is_symlink():
+        from copy import deepcopy
+
+        try:
+            old = json.loads(path.read_text(encoding="utf-8"))
+            if (
+                not isinstance(old, dict)
+                or old.get("title") != "OmniBattery Energiecentrum"
+            ):
+                return path
+            updated = add_preview(deepcopy(old))
+        except (ValueError, KeyError, TypeError, IndexError, AttributeError):
+            return path
+        if old != updated:
+            from .dashboard_manage import save_journal
+
+            bind_entities(updated, ids or {})
+            show_group(updated)
+            save_journal(path.parent / "updates", old, updated)
+            atomic(path, json.dumps(updated, ensure_ascii=False, indent=2).encode())
+    elif not path.exists():
+        cfg = bind_entities(default_dashboard(), ids or {})
         if controls:
             for view in cfg["views"]:
                 if view.get("path") == "omni-accus":
-                    view["sections"][1]["cards"].append({
-                        "type": "entities", "title": "OmniBattery-regeling per accu",
-                        "show_header_toggle": False, "entities": list(controls),
-                    })
+                    view["sections"][1]["cards"].append(
+                        {
+                            "type": "entities",
+                            "title": "OmniBattery-regeling per accu",
+                            "show_header_toggle": False,
+                            "entities": list(controls),
+                        }
+                    )
+        show_group(cfg)
         atomic(path, json.dumps(cfg, ensure_ascii=False, indent=2).encode())
     return path
 
 
 async def ensure_dashboard(hass):
+    from homeassistant.components import frontend
     from homeassistant.components.lovelace.const import LOVELACE_DATA
     from homeassistant.components.lovelace.dashboard import LovelaceYAML
-    from homeassistant.components import frontend
 
     data = hass.data.get(LOVELACE_DATA)
     if data is None:
@@ -49,7 +101,11 @@ async def ensure_dashboard(hass):
     registry = er.async_get(hass)
     controls = []
     for entry in hass.config_entries.async_entries("omnibattery"):
-        for unit in hass.data.get("omnibattery", {}).get(entry.entry_id, {}).get("coordinators", ()):
+        for unit in (
+            hass.data.get("omnibattery", {})
+            .get(entry.entry_id, {})
+            .get("coordinators", ())
+        ):
             if not unit.capabilities.has_rs485_control:
                 continue
             entity_id = registry.async_get_entity_id(
@@ -57,7 +113,19 @@ async def ensure_dashboard(hass):
             )
             if entity_id and not registry.async_get(entity_id).disabled_by:
                 controls.append({"entity": entity_id, "name": unit.name})
-    path = await hass.async_add_executor_job(create_file, root, controls)
+    from ..fleet_control import UID
+    from .dashboard_preview import MASTER, PREVIEW, SESSIONS
+
+    ids = {}
+    for original, uid in (
+        (MASTER, UID),
+        (PREVIEW, "omni_tools_proefplanning"),
+        (SESSIONS, "omni_tools_proeflading"),
+    ):
+        eid = registry.async_get_entity_id(original.split(".")[0], "omnibattery", uid)
+        if eid and not registry.async_get(eid).disabled_by:
+            ids[original] = eid
+    path = await hass.async_add_executor_job(create_file, root, controls, ids)
     conf = {
         "title": "OmniBattery Energiecentrum",
         "icon": "mdi:home-battery",
