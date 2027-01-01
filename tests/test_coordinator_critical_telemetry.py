@@ -81,6 +81,21 @@ async def test_successful_bms_group_does_not_hide_failed_critical_group():
     coordinator.async_reconnect_fresh.assert_awaited_once()
 
 
+async def test_one_outage_warning_per_poll_without_losing_disconnect(caplog):
+    coordinator, _ = _coordinator(critical_succeeds=False, other_succeeds=False)
+    await MarstekVenusDataUpdateCoordinator._async_update_data(coordinator)
+    assert not coordinator._is_connected
+    assert len(caplog.records) == 1
+    assert "All 2 read attempts failed" in caplog.text
+
+
+async def test_partial_silent_groups_remain_visible(caplog):
+    coordinator, _ = _coordinator(critical_succeeds=False)
+    await MarstekVenusDataUpdateCoordinator._async_update_data(coordinator)
+    assert "No telemetry" in caplog.text
+    assert "battery_soc" in caplog.text
+
+
 async def test_critical_group_success_clears_its_failure_streak():
     coordinator, critical_group = _coordinator(critical_succeeds=True)
     coordinator._critical_group_failures[critical_group.keys] = 2

@@ -1306,6 +1306,7 @@ class MarstekVenusDataUpdateCoordinator(DataUpdateCoordinator):
         # Track read attempts vs successes for connection health monitoring
         sensors_attempted = 0
         sensors_succeeded = 0
+        unanswered = []
         sensors_skipped_interval = 0
         sensors_skipped_disabled = 0
         disabled_dependencies_fetched = 0
@@ -1405,8 +1406,7 @@ class MarstekVenusDataUpdateCoordinator(DataUpdateCoordinator):
                 continue
 
             if not snapshot:
-                if not self._is_shutting_down:
-                    _LOGGER.warning("[%s] Failed to read %s", self.name, list(fetch_keys))
+                unanswered.extend(fetch_keys)
                 continue
 
             if critical_keys_requested.intersection(snapshot):
@@ -1479,6 +1479,9 @@ class MarstekVenusDataUpdateCoordinator(DataUpdateCoordinator):
             if DEBUG_POLL_SENSOR_SKIPS:
                 _LOGGER.debug("[%s] No sensors due for update this cycle", self.name)
         elif sensors_succeeded > 0:
+            # Report partial loss once per pass. A full outage is logged below.
+            if unanswered and not self._is_shutting_down:
+                _LOGGER.warning("[%s] No telemetry for %s", self.name, unanswered)
             # At least some sensors read successfully - connection is healthy
             if self._consecutive_failures > 0:
                 _LOGGER.info(

@@ -47,8 +47,8 @@ Bij eigen YAML, dubbele archiefmappen of afwijkende koppelingen kan de assistent
 
 1. Stel Nord Pool in voor Nederland en EUR. Controleer de huidige prijs en de tijdzone Europe/Amsterdam. Download [het optionele package voor Nederland](examples/omnibattery_nordpool_nl.yaml) en controleer de entiteitsnaam bij `bron`.
 2. Plaats het bestand als nieuw bestand in `/config/packages/` bij de hierboven beschreven package-indeling. Controleer de configuratie en herlaad de sjabloonentiteiten. Controleer dat `sensor.omnibattery_nord_pool_nl` dezelfde actuele beursprijs toont als Nord Pool.
-3. Kies die nieuwe sensor als **prijsbron** onder **Beheer**. Hij zet EUR/MWh om naar EUR/kWh en levert volledige dagen van 92, 96 of 100 kwartieren. Vanaf 13 uur vraagt hij ook de volgende dag op. Ontbrekende kwartieren worden niet opgevuld.
-4. Laat de contractbevestiging uit tot de prijsperiode, belasting, btw, opslag en terugleververgoeding zijn gecontroleerd. De beursprijs bevat geen toeslagen. Bij een uurcontract of een andere tariefformule is eerst een passende omzetting nodig.
+3. Kies onder **Beheer** de bron die bij het contract past. `sensor.omnibattery_nord_pool_nl` bevat kale beursprijzen in EUR/kWh. `sensor.omnibattery_nl_uurprijs_incl_btw` neemt per uur het gemiddelde van de vier kwartieren en rekent daar 21% btw over. Alle vier de kwartieren binnen dat uur krijgen dezelfde prijs. Beide sensoren werken met volledige dagen van 92, 96 of 100 kwartieren. Vanaf 13 uur wordt ook de volgende dag opgevraagd.
+4. Laat de contractbevestiging uit tot de prijsperiode, belasting, btw, opslag en terugleververgoeding zijn gecontroleerd. Voor een inkoopprijs inclusief btw en een terugleververgoeding gelijk aan de kale uurprijs kies je de uurbron, de som van inkoopvergoeding en energiebelasting inclusief btw als opslag, factor 1,21 en aftrek 0. Vergelijk met de leveranciersapp. Reken een eventuele bonus die alleen bij rechtstreekse teruglevering van zonnepanelen geldt nooit mee als opbrengst voor de accu.
 
 ## Meerdere accu’s op drie fasen
 

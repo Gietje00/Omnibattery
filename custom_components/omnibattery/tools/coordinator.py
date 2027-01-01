@@ -7,7 +7,8 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.event import async_track_time_interval
-from homeassistant.const import EVENT_HOMEASSISTANT_STOP, EVENT_HOMEASSISTANT_STARTED
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
+from homeassistant.helpers.start import async_at_started
 from datetime import timedelta, datetime, timezone
 from .queue import ActionQueue, INSTALL, MAINTENANCE
 from . import DOMAIN, VERSION
@@ -164,12 +165,8 @@ async def setup_management(hass, entry):
         await queue.persist()
         # Configuration is installed explicitly by the combined options flow.
 
-    if hass.is_running:
-        hass.async_create_task(initial())
-    else:
-        entry.async_on_unload(
-            hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, initial)
-        )
+    # The cancellation becomes a no-op once HA has fired the start event.
+    entry.async_on_unload(async_at_started(hass, initial))
 
     async def schedule(_now):
         if queue.busy or queue.closed or not hass.is_running:

@@ -494,13 +494,16 @@ async def test_tools_registry_keeps_renames_and_history_keys(
         assert record.unique_id == uid
 
 
+@pytest.mark.parametrize("boot", [False, True])
 async def test_tools_and_archive_share_one_entry_and_unload(
-    hass: HomeAssistant, tmp_path
+    hass: HomeAssistant, tmp_path, caplog, boot
 ) -> None:
     """Set up real HA platforms twice without another integration or duplicated services."""
     from unittest.mock import AsyncMock, patch
 
     from custom_components.omnibattery.tools import ARCHIVE_KEY, OWNER_KEY, bridge
+    from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+    from homeassistant.core import CoreState
 
     domain = "omnibattery"
     platforms = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.BUTTON]
@@ -536,8 +539,13 @@ async def test_tools_and_archive_share_one_entry_and_unload(
             AsyncMock(return_value={}),
         ),
     ):
-        for _ in range(2):
+        for run in range(2):
+            if boot and run == 0:
+                hass.state = CoreState.not_running
             assert await hass.config_entries.async_setup(entry.entry_id)
+            if boot and run == 0:
+                hass.state = CoreState.running
+                hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
             await hass.async_block_till_done()
             assert hass.data[OWNER_KEY] == entry.entry_id
             assert ARCHIVE_KEY in hass.data
@@ -559,6 +567,7 @@ async def test_tools_and_archive_share_one_entry_and_unload(
             assert ARCHIVE_KEY not in hass.data and OWNER_KEY not in hass.data
             assert not hass.services.has_service(domain, "backup")
             assert not hass.services.has_service("omni_energy_archive", "backup")
+            assert "Unable to remove unknown job listener" not in caplog.text
 
 
 async def test_tools_disable_old_and_rehome_renamed_device(hass, tmp_path):

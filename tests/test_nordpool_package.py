@@ -70,6 +70,19 @@ async def test_nl_template(hass, freezer, date, count):
     assert len(state.attributes["raw_tomorrow"]) == 96
     assert state.attributes["tomorrow_valid"] is True
     assert len(json_bytes(dict(state.attributes))) <= 16384
+    hourly_id = "sensor.omnibattery_nl_uurprijs_incl_btw"
+    hourly = hass.states.get(hourly_id)
+    assert float(hourly.state) == round(-0.01234 * 1.21, 6)
+    assert len(json_bytes(dict(hourly.attributes))) <= 16384
+    assert len(hourly.attributes["raw_today"]) == count
+    assert len(hourly.attributes["raw_tomorrow"]) == 96
+    assert [r["start"] for r in hourly.attributes["raw_today"]] == [r["start"] for r in state.attributes["raw_today"]]
+    for row, price in zip(rows, [-50, 0, 100, 150]):
+        row["price"] = price
+    await refresh()
+    hourly_rows = hass.states.get(hourly_id).attributes["raw_today"]
+    assert [r["value"] for r in hourly_rows[:4]] == [0.0605] * 4
+    assert hourly_rows[4]["value"] == round(-0.01234 * 1.21, 6)
     # Test the two downstream tariff templates without creating a real contract.
     entity_id = "input_text.omni_tools_price_source"
     hass.states.async_set(entity_id, state.entity_id)
@@ -84,10 +97,12 @@ async def test_nl_template(hass, freezer, date, count):
     assert state.attributes["tomorrow_valid"] is False
     assert state.attributes["raw_tomorrow"] == []
     assert state.state == "-0.01234"
+    assert hass.states.get(hourly_id).attributes["raw_tomorrow"] == []
     original = rows[2]
     for bad in [rows[1], {**original, "price": None}, {**original, "price": "nan"}]:
         rows[2] = bad
         assert (await refresh()).state == "unavailable"
+        assert hass.states.get(hourly_id).state == "unavailable"
     rows.pop(2)
     assert (await refresh()).state == "unavailable"
     rows.insert(2, original)

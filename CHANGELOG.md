@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.0.2] - 2027-01-01
+
+- Het [optionele Nederlandse Nord Pool-package](examples/omnibattery_nordpool_nl.yaml) levert kale kwartierprijzen en uurprijzen inclusief 21% btw. Leveranciersopslag en energiebelasting blijven afzonderlijk instelbaar. Controleer het contract voor activering.
+- Compacte UTC-tijden houden beide dagen onder de opslaglimiet van Home Assistant. Tests controleren normale dagen, zomer- en wintertijd, ontbrekende kwartieren en negatieve prijzen.
+- Nieuwe beheerde dashboards tonen optionele prijsregels zodra de betreffende entiteiten beschikbaar zijn.
+- Bij het herladen van het Energiecentrum wordt de eenmalige opstartregistratie correct opgeruimd. Uitgevallen metingen worden per uitleesronde gebundeld. De detectie van uitval en herverbinding blijven ongewijzigd.
+
 ## [3.0.1] - 2027-01-01
 
 - Nieuwe Marstek-accu’s starten met alleen uitlezen. Herstarten, opnieuw verbinden en afsluiten geven geen stuurcommando’s zolang de regeling uit staat.

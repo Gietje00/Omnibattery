@@ -1,6 +1,7 @@
 # Optioneel HA-package. Gebruik alleen met Nord Pool NL in EUR en lokale tijd in Nederland.
 # Pas de entiteit hieronder aan als de standaardnaam van de prijssensor is gewijzigd.
-# Beursprijzen zonder belasting en zonder leveranciersopslag. Geen aansturing.
+# Twee prijsbronnen zonder energiebelasting of leveranciersopslag. Geen aansturing.
+# Kwartierprijs exclusief btw en uurprijs inclusief 21% btw.
 template:
   - triggers:
       - trigger: homeassistant
@@ -59,6 +60,19 @@ template:
             {% endfor %}
             {{ result.days }}
       - variables:
+          uren: >-
+            {% set result = namespace(days=[]) %}
+            {% for kwartieren in dagen %}
+              {% set day = namespace(rows=[]) %}
+              {% for blok in kwartieren | batch(4) %}
+                {% set bedrag = (blok | map(attribute='value') | sum / 4 * 1.21) | round(6) %}
+                {% for r in blok %}
+                  {% set day.rows = day.rows + [dict(start=r.start, end=r.end, value=bedrag)] %}
+                {% endfor %}
+              {% endfor %}
+              {% set result.days = result.days + [day.rows] %}
+            {% endfor %}
+            {{ result.days }}
           prijs: >-
             {% set ts = as_timestamp(now()) %}
             {% set ns = namespace(value=none) %}
@@ -78,4 +92,20 @@ template:
           raw_today: "{{ dagen[0] }}"
           raw_tomorrow: "{{ dagen[1] }}"
           tomorrow_valid: "{{ dagen[1] | length > 0 }}"
+          price_in_cents: "{{ false }}"
+      - name: OmniBattery NL uurprijs incl btw
+        unique_id: omnibattery_nl_hourly_vat_v1
+        default_entity_id: sensor.omnibattery_nl_uurprijs_incl_btw
+        unit_of_measurement: EUR/kWh
+        icon: mdi:clock-outline
+        availability: "{{ is_number(prijs) }}"
+        state: >-
+          {% set ts = as_timestamp(now()) %}
+          {% for r in uren[0] if as_timestamp(r.start) <= ts < as_timestamp(r.end) %}
+            {{ r.value }}
+          {% endfor %}
+        attributes:
+          raw_today: "{{ uren[0] }}"
+          raw_tomorrow: "{{ uren[1] }}"
+          tomorrow_valid: "{{ uren[1] | length > 0 }}"
           price_in_cents: "{{ false }}"
