@@ -1,5 +1,9 @@
 # Changelog
 
+## [3.2.1] - 2027-01-01
+
+- De tegel voor de ontlaadreserve verschijnt alleen als de bijbehorende sensor een geldige stand heeft. Zo werkt Overzicht ook zonder dynamische prijsmodus. De update herkent de oorspronkelijke tegelgroep van 3.2.0 en bewaart eigen aanpassingen.
+
 ## [3.2.0] - 2027-01-01
 
 - Het grafische Energiecentrum is de standaard met ApexCharts Card. De 23 grafieken, live tegels, tarieftabellen, instellingen, diagnostiek en kostenvergelijking gebruiken de gegevens van de eigen installatie.

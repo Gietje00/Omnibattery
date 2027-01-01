@@ -231,6 +231,26 @@ def recalc():
     )
 
 
+def _planning_tiles(*, legacy=False):
+    """The reserve diagnostic only exists in the dynamic pricing mode."""
+    reserve = tile(RESERVE, "Ontlaadreserve · status", "battery-lock", "orange")
+    return tiles(
+        tile(PREDICT, "Voorspellend laden", "calendar-clock", "amber"),
+        reserve if legacy else _conditional(RESERVE, ["on", "off"], reserve),
+    )
+
+
+def _upgrade_planning_tiles(sections):
+    """Only update the original two-tile group in a managed graphical overview."""
+    original = _planning_tiles(legacy=True)
+    for group in sections:
+        cards = group.get("cards", [])
+        for i, card in enumerate(cards):
+            if card == original:
+                cards[i] = _planning_tiles()
+                return
+
+
 def overview(install):
     live = tiles(
         tile(
@@ -309,10 +329,7 @@ def overview(install):
                 heading("Bediening", "mdi:gesture-tap-button"),
                 _button(True),
                 _button(False),
-                tiles(
-                    tile(PREDICT, "Voorspellend laden", "calendar-clock", "amber"),
-                    tile(RESERVE, "Ontlaadreserve · status", "battery-lock", "orange"),
-                ),
+                _planning_tiles(),
                 recalc(),
             ]
         ),
@@ -890,6 +907,8 @@ def graphical(cfg, ids=None):
             }
 
         if markers(new) & markers(sections):
+            if path == "overzicht":
+                _upgrade_planning_tiles(sections)
             continue
         old = [c for sec in standard[path] for c in sec["cards"]]
         extras = []

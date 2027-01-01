@@ -78,6 +78,38 @@ def test_standard_design():
             assert tap.get("confirmation") and tap["target"]["entity_id"] == MASTER
 
 
+def test_reserve_tile_is_optional_and_migrates_only_the_default_group(tmp_path):
+    cfg = default_dashboard()
+    reserve = "binary_sensor.omnibattery_discharge_reserve_status"
+
+    def group(data):
+        return next(
+            card
+            for card in cards(data, "overzicht")
+            if card.get("type") == "grid" and reserve in str(card)
+        )
+
+    wrapper = group(cfg)["cards"][1]
+    assert wrapper["type"] == "conditional"
+    assert wrapper["conditions"] == [
+        {"condition": "state", "entity": reserve, "state": ["on", "off"]}
+    ]
+    assert wrapper["card"]["entity"] == reserve
+    assert wrapper["card"]["icon_tap_action"] == {"action": "more-info"}
+    legacy = json.loads(json.dumps(cfg))
+    group(legacy)["cards"][1] = wrapper["card"]
+    path = managed_path(tmp_path)
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps(legacy))
+    create_file(tmp_path)
+    assert json.loads(path.read_text()) == cfg
+    assert read_restore(path.parent / "updates", cfg)[1] == legacy
+    create_file(tmp_path)
+    assert len(list((path.parent / "updates").glob("*.json"))) == 1
+    group(legacy)["cards"][1]["name"] = "Eigen status"
+    assert graphical(json.loads(json.dumps(legacy))) == legacy
+
+
 def test_upgrade_backup_preserve_and_restore(tmp_path):
     cfg = native_dashboard()
     path = managed_path(tmp_path)
