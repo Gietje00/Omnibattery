@@ -192,6 +192,32 @@ def contract_card(*, legacy=False):
     return card
 
 
+def add_learning_guard(cfg):
+    """Append once to the generated quality section, retaining user edits."""
+    title = "Beveiliging verbruiksprofiel"
+    for view in cfg.get("views", []):
+        if view.get("path") != "diagnostiek":
+            continue
+        groups = view.get("sections", [])
+        if any(c.get("title") == title for g in groups for c in g.get("cards", [])):
+            continue
+        for group in groups:
+            cards = group.get("cards", [])
+            if cards and cards[0].get("heading") == "OmniBattery Tools · meetkwaliteit":
+                cards.append(markdown("""{% set e = 'sensor.omnibattery_consumption_profile_capture' %}
+**{{ state_attr(e, 'learning_guard') or 'Wacht op metingen' }}**
+
+{% set today = state_attr(e, 'excluded_quarters_today') -%}
+{% set total = state_attr(e, 'excluded_quarters_retained') -%}
+Overgeslagen kwartieren vandaag **{{ today if today is not none else '–' }}** · in het bewaarde profiel **{{ total if total is not none else '–' }}**
+
+{% set last = state_attr(e, 'last_exclusion_at') %}
+{% if last %}Laatste uitsluiting op {{ as_local(as_datetime(last)).strftime('%d-%m om %H:%M') }} · {{ state_attr(e, 'last_exclusion_reason') }}
+
+{% endif %}Bij een ontbrekende of verouderde net- of accumeting slaat de prognose het betrokken kwartier over. De meetgeschiedenis blijft bewaard.""", title))
+                break
+
+
 def upgrade_contract_card(cfg):
     """Update the generated card only, keeping local edits and other cards intact."""
     for view in cfg.get("views", []):
@@ -433,6 +459,7 @@ De controle wijzigt geen historische waarden. Gebruik gelijke meetperioden en co
         from .dashboard_preview import add_preview
     else:
         from dashboard_preview import add_preview
+    add_learning_guard(cfg)
     return add_preview(refine_live(cfg))
 
 

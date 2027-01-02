@@ -7504,6 +7504,12 @@ class PricingManager:
         ``_household_energy_accumulator`` now covers the same full day and remains
         the startup/reload fallback.
         """
+        tracker = getattr(controller, "_consumption_tracker", None)
+        guarded = getattr(tracker, "_blocked_day", None)
+        if callable(guarded) and guarded(now.date()) is True:
+            # The physical total may contain unidentified battery power and
+            # the learning accumulator has a gap. Use the historical baseline.
+            return 0.0, False, "excluded_intervals"
         sources = (
             (
                 "daily_home_energy",

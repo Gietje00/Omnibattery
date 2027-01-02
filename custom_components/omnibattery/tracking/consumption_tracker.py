@@ -32,10 +32,12 @@ from homeassistant.util import dt as dt_util
 
 from ..infra.clock import local_now
 from ..const import DEFAULT_BASE_CONSUMPTION_KWH, DOMAIN, MISSING_DAY_FLEET_SHARE
+from ..const.integration_const import MAX_SENSOR_STALE_S
 from ..infra.entity_naming import is_omnibattery_solar_entity
 from ..pricing.calculations import SOLAR_MARGIN_HISTORY_DAYS, refresh_solar_safety_margin
 from ..drivers.base import (
     AC_PORT_FIRST,
+    DELIVERED_AC_POWER_KEY,
     can_take_setpoint,
     has_connected_mppt_pv,
     mppt_power_keys,
@@ -261,7 +263,18 @@ class ConsumptionTracker:
 
     async def load_consumption_profile(self) -> bool:
         """Restore the independent quarter-hour profile Store."""
-        return await self._consumption_profile.async_load()
+        loaded = await self._consumption_profile.async_load()
+        # The legacy window loads first. A 23:55 snapshot can precede a
+        # telemetry failure in the final five minutes of the same day.
+        history = getattr(self._controller, "_daily_consumption_history", None)
+        if history:
+            history[:] = [(d, v) for d, v in history if not self._blocked_day(d)]
+        return loaded
+
+    def _blocked_day(self, day: date) -> bool:
+        profile = getattr(self, "_consumption_profile", None)
+        check = getattr(profile, "has_blocked_intervals", None)
+        return callable(check) and check(day) is True
 
     async def load_vacation_state(self) -> None:
         """Restore exclusion periods and valid overnight baseline observations."""
@@ -1283,6 +1296,46 @@ class ConsumptionTracker:
             last_time_attr="_last_valid_raw_home_power_monotonic",
         )
 
+    def _learning_gap_reason(self, local: datetime, clock: float) -> str | None:
+        """Only learn a balance when the meter and every battery can be reconciled."""
+        ctrl = self._controller
+        meter = getattr(ctrl, "consumption_sensor", None)
+        if not meter and hasattr(ctrl, "consumption_sensor"):
+            return "Netmeting ontbreekt"
+        if meter:
+            state = self._hass.states.get(meter)
+            grid_w = ctrl._apply_meter_transform(state)
+            if grid_w is None or not math.isfinite(grid_w):
+                return "Netmeting ontbreekt"
+            reported = getattr(state, "last_reported", None)
+            if isinstance(reported, datetime) and (
+                local.timestamp() - reported.timestamp() > MAX_SENSOR_STALE_S
+            ):
+                return "Netmeting verouderd"
+
+        units = getattr(ctrl, "coordinators", ()) or ()
+        config = getattr(getattr(ctrl, "config_entry", None), "data", {})
+        configured = config.get("batteries") if isinstance(config, dict) else None
+        if isinstance(configured, list) and len(units) < len(configured):
+            return "Accu ontbreekt in de meting"
+        for i, unit in enumerate(units, 1):
+            if not unit.is_available or getattr(unit, "last_update_success", True) is False:
+                return f"Accu {i} onbereikbaar"
+            if coordinator_ac_power_w(unit) is None:
+                return f"Accu {i} zonder vermogensmeting"
+            reports = getattr(unit, "_profile_power_reports", None)
+            if isinstance(reports, dict):
+                # Match AC_PORT_FIRST. A fresh SOC or cell reading must not
+                # validate a cached AC register, even from the same poll.
+                for key in (DELIVERED_AC_POWER_KEY, "ac_power", "battery_power"):
+                    if unit.data.get(key) is None and key not in getattr(unit, "_def_by_key", {}):
+                        continue
+                    stamp = reports.get(key)
+                    if stamp is None or not 0 <= clock - stamp <= MAX_SENSOR_STALE_S:
+                        return f"Accu {i} zonder actuele vermogensmeting"
+                    break
+        return None
+
     def get_adjusted_home_power_kw(self) -> Optional[float]:
         """Return household demand adjusted for configured external loads.
 
@@ -1624,7 +1677,7 @@ class ConsumptionTracker:
         )
         local_tz = dt_util.get_time_zone(configured_timezone) or dt_util.UTC
         day_start, day_end = local_day_bounds(target_date, local_tz)
-        if self._period_intersects(day_start, day_end):
+        if self._blocked_day(target_date) or self._period_intersects(day_start, day_end):
             return None
         source_entity = self._home_consumption_entity_id()
         if not source_entity:
@@ -1804,7 +1857,7 @@ class ConsumptionTracker:
         local_tz = dt_util.get_time_zone(configured_timezone) or dt_util.UTC
         target_days = [
             past_date for past_date in self._recent_history_days(7, before=today)
-            if not self._period_intersects(
+            if not self._blocked_day(past_date) and not self._period_intersects(
                 datetime.combine(past_date, time.min, tzinfo=local_tz),
                 datetime.combine(past_date + timedelta(days=1), time.min, tzinfo=local_tz),
             )
@@ -1954,12 +2007,12 @@ class ConsumptionTracker:
 
         today = local_now().date()
         day_start = datetime.combine(today, time.min, tzinfo=dt_util.now().tzinfo)
-        if self._period_intersects(day_start, day_start + timedelta(days=1)):
+        if self._blocked_day(today) or self._period_intersects(day_start, day_start + timedelta(days=1)):
             ctrl._daily_consumption_history = [
                 (day, energy) for day, energy in ctrl._daily_consumption_history if day != today
             ]
             await self.save_consumption_history()
-            _LOGGER.info("Daily consumption capture skipped: %s intersects vacation mode", today)
+            _LOGGER.info("Daily consumption capture skipped: %s contains excluded intervals", today)
             return
 
         # Consumption comes from the adjusted full-day home-energy accumulator.
@@ -2268,7 +2321,22 @@ class ConsumptionTracker:
         # integrated elsewhere and intentionally never pause.
         profile_now = dt_util.now()
         profile_mono = monotonic()
-        power_kw = self.get_adjusted_home_power_kw()
+        reason = self._learning_gap_reason(profile_now, profile_mono)
+        observe = getattr(self._consumption_profile, "observe_learning_guard", None)
+        if callable(observe):
+            observe(profile_now, reason)
+        if reason:
+            # Never carry a bad sample, including through the short hold.
+            self._last_valid_home_power_kw = None
+            self._last_valid_home_power_monotonic = None
+            # The daily snapshot runs at 23:55, before the last bin closes.
+            history = getattr(ctrl, "_daily_consumption_history", None)
+            if history and history[-1][0] == profile_now.date():
+                history.pop()
+                await self.save_consumption_history()
+            power_kw = None
+        else:
+            power_kw = self.get_adjusted_home_power_kw()
         if self.is_vacation_active():
             self._record_vacation_night_sample(power_kw, profile_now, profile_mono)
             self._household_last_accumulation_time = None

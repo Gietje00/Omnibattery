@@ -646,6 +646,10 @@ class ConsumptionProfileTracker:
             f"{DOMAIN}.{config_entry.entry_id}.{PROFILE_STORE_KEY}",
         )
         self._days: dict[date, ProfileDay] = {}
+        self._blocked: dict[date, dict[int, tuple[int, str]]] = {}
+        self._guard_reason: str | None = None
+        self._guard_last_bad: int | None = None
+        self._guard_seen = False
         self._aggregate_cache: dict[tuple[int, str], _ProfileAggregate] = {}
         self._aggregate_cache_date: date | None = None
         self._level_cache: dict[tuple[date, date], list[tuple[float, float] | None]] = {}
@@ -734,7 +738,72 @@ class ConsumptionProfileTracker:
             self._invalidate_forecast_cache()
         return changed
 
+    def has_blocked_intervals(self, local_date: date) -> bool:
+        """A partial learning day cannot stand in for a complete daily total."""
+        return bool(getattr(self, "_blocked", {}).get(local_date))
+
+    def _block_quarter(self, local: datetime, reason: str) -> bool:
+        if not hasattr(self, "_blocked"):
+            self._blocked = {}
+        bins = self._blocked.setdefault(local.date(), {})
+        index = _interval_index(local.time())
+        if index in bins:
+            return False
+        # A time in the actual affected quarter survives timezone changes.
+        # The two folds in autumn share one raw bin. Exclude both together.
+        bins[index] = (int(local.timestamp()), reason)
+        return True
+
+    def observe_learning_guard(self, when: datetime, reason: str | None) -> None:
+        """Keep rejected bins separate from raw capture, including after backfill."""
+        zone = self._timezone()
+        local = when.astimezone(zone)
+        stamp = int(local.timestamp())
+        previous = getattr(self, "_guard_last_bad", None)
+        changed = False
+        if previous is not None and self._guard_reason:
+            # Cover crossed boundaries even if the poll loop stalled. Step
+            # in absolute time to respect skipped and repeated local hours.
+            first = (previous // INTERVAL_SECONDS + 1) * INTERVAL_SECONDS
+            first = max(first, stamp - (PROFILE_RETENTION_DAYS + 2) * 86400)
+            for t in range(first, stamp, INTERVAL_SECONDS):
+                changed |= self._block_quarter(datetime.fromtimestamp(t, zone), self._guard_reason)
+        self._guard_seen = True
+        self._guard_reason = reason
+        self._guard_last_bad = stamp if reason else None
+        if reason:
+            changed |= self._block_quarter(local, reason)
+        if changed:
+            self._invalidate_forecast_cache()
+            self._prune(local.date())
+            self.request_save()
+
+    def learning_guard_diagnostics(self) -> dict[str, Any]:
+        """Expose counts and the last affected quarter, never all raw samples."""
+        now = self._now()
+        blocked = getattr(self, "_blocked", {})
+        today = blocked.get(now.date(), {})
+        last_day = max(blocked, default=None)
+        last = max(blocked[last_day].values()) if last_day else None
+        status = "Wacht op metingen"
+        if getattr(self, "_guard_seen", False):
+            status = self._guard_reason or (
+                "Meting hersteld, dit kwartier blijft uitgesloten"
+                if _interval_index(now.time()) in today else "Metingen bruikbaar"
+            )
+        return {
+            "learning_guard": status,
+            "excluded_quarters_today": len(today),
+            "excluded_quarters_retained": sum(map(len, blocked.values())),
+            "last_exclusion_at": (
+                datetime.fromtimestamp(last[0], self._timezone()).isoformat() if last else None
+            ),
+            "last_exclusion_reason": last[1] if last else None,
+        }
+
     def _interval_is_excluded(self, local_date: date, index: int) -> bool:
+        if index in getattr(self, "_blocked", {}).get(local_date, {}):
+            return True
         if not self._excluded_periods:
             return False
         wall_start = datetime.combine(
@@ -860,6 +929,11 @@ class ConsumptionProfileTracker:
     def _prune(self, reference_date: date | None = None) -> None:
         """Keep the current day plus the previous 28 local dates."""
         floor = self._retention_floor(reference_date)
+        if getattr(self, "_blocked", None):
+            self._blocked = {
+                day: bins for day, bins in self._blocked.items()
+                if floor <= day <= (reference_date or self._today())
+            }
         before = len(self._days)
         self._days = {
             local_date: day
@@ -938,6 +1012,20 @@ class ConsumptionProfileTracker:
             await self.async_save()
             return False
 
+        self._blocked = {}
+        exclusions = data.get("learning_exclusions", [])
+        if isinstance(exclusions, list):
+            for entry in exclusions:
+                if not isinstance(entry, (tuple, list)) or len(entry) != 2:
+                    continue
+                stamp, reason = entry
+                if not isinstance(stamp, int) or not isinstance(reason, str):
+                    continue
+                try:
+                    local = datetime.fromtimestamp(stamp, self._timezone())
+                except (OverflowError, OSError, ValueError):
+                    continue
+                self._block_quarter(local, reason[:120])
         raw_days = data.get("days", [])
         loaded: dict[date, ProfileDay] = {}
         if isinstance(raw_days, list):
@@ -997,6 +1085,9 @@ class ConsumptionProfileTracker:
             "interval_minutes": INTERVAL_MINUTES,
             "retention_days": PROFILE_RETENTION_DAYS,
             "capture_version": PROFILE_CAPTURE_VERSION,
+            "learning_exclusions": sorted(
+                row for bins in getattr(self, "_blocked", {}).values() for row in bins.values()
+            ),
             "timezone": getattr(getattr(self._hass, "config", None), "time_zone", None),
             "configuration_fingerprint": self.configuration_fingerprint(),
             "days": [
@@ -1079,7 +1170,7 @@ class ConsumptionProfileTracker:
         autumn's repeated hour maps into the same 96 bins with double coverage.
         """
         day = self._days.get(local_date)
-        if day is None or not day.complete:
+        if day is None or not day.complete or self.has_blocked_intervals(local_date):
             return None
 
         local_tz = self._timezone()
@@ -1310,6 +1401,8 @@ class ConsumptionProfileTracker:
         return missing() if callable(missing) else DEFAULT_BASE_CONSUMPTION_KWH
 
     def _current_rate_value(self) -> float:
+        if getattr(self, "_guard_reason", None):
+            return self._fallback_daily_value() / 24.0
         try:
             value = self._controller.get_adjusted_home_power_kw()
             parsed = _finite_non_negative(value)
@@ -2058,6 +2151,7 @@ class ConsumptionProfileTracker:
             "retention_days": PROFILE_RETENTION_DAYS,
             "available_dates": [local_date.isoformat() for local_date in sorted(self._days)],
             "coverage_by_day": coverage_by_day,
+            **self.learning_guard_diagnostics(),
             "valid_days": len(self._usable_days()),
             "weekday": sum(day.local_date.weekday() < 5 for day in self._usable_days()),
             "weekend": sum(day.local_date.weekday() >= 5 for day in self._usable_days()),

@@ -34,6 +34,7 @@ from ..const import (
     BURST_POLL_INTERVAL_S,
 )
 from ..drivers.base import (
+    DELIVERED_AC_POWER_KEY,
     DriverContext,
     KEY_MAX_DISCHARGE_POWER,
     DriverReconciliation,
@@ -61,6 +62,7 @@ POWER_LIMIT_RESTORE_COOLDOWN_S = 60.0
 # group is boosted to the transient fast-poll cadence only if it contains one of
 # these — the burst poll must not accelerate unrelated registers.
 _DELIVERED_POWER_KEYS = frozenset({"ac_power", "battery_power"})
+_PROFILE_POWER_KEYS = _DELIVERED_POWER_KEYS | {DELIVERED_AC_POWER_KEY}
 
 _CRITICAL_GROUP_FAILURES_BEFORE_RECONNECT = 3
 
@@ -468,6 +470,9 @@ class MarstekVenusDataUpdateCoordinator(DataUpdateCoordinator):
 
         # Timestamp-based update tracking
         self._last_update_times = {}
+        # A merged poll can update SOC but leave yesterday's AC power in data.
+        # Track the actual power fields separately, solely for profile quality.
+        self._profile_power_reports: dict[str, float] = {}
         self._critical_group_failures = {}
         self._refresh_count = 0
         self._refresh_times: deque[float] = deque(maxlen=256)
@@ -946,6 +951,7 @@ class MarstekVenusDataUpdateCoordinator(DataUpdateCoordinator):
                 # A fresh client must refresh every telemetry group. Also start a
                 # new partial-staleness episode for the new connection.
                 getattr(self, "_last_update_times", {}).clear()
+                getattr(self, "_profile_power_reports", {}).clear()
                 getattr(self, "_critical_group_failures", {}).clear()
                 _LOGGER.info("[%s] Fresh reconnection successful", self.name)
 
@@ -1242,6 +1248,7 @@ class MarstekVenusDataUpdateCoordinator(DataUpdateCoordinator):
 
         now = utcnow()
         updated_data = {}
+        requested_power: set[str] = set()
         read_seqs = {}  # key -> write counter when this pass read it
         critical_groups_attempted = set()
         critical_groups_succeeded = set()
@@ -1395,6 +1402,7 @@ class MarstekVenusDataUpdateCoordinator(DataUpdateCoordinator):
 
             # Lock ensures reads don't interleave with control loop writes.
             sensors_attempted += 1
+            requested_power.update(_PROFILE_POWER_KEYS.intersection(fetch_keys))
             critical_keys_requested = self.driver.critical_control_keys.intersection(fetch_keys)
             if critical_keys_requested:
                 critical_groups_attempted.add(group.keys)
@@ -1565,6 +1573,17 @@ class MarstekVenusDataUpdateCoordinator(DataUpdateCoordinator):
 
         # Update the coordinator's data
         self.data.update(updated_data)
+        reports = getattr(self, "_profile_power_reports", None)
+        if reports is not None:
+            for key in _PROFILE_POWER_KEYS:
+                # Drivers may synthesise a field from several physical inputs.
+                if key not in requested_power and key not in updated_data:
+                    continue
+                # Never refresh a cached value on an empty/partial reply.
+                if updated_data.get(key) is None:
+                    reports.pop(key, None)
+                else:
+                    reports[key] = time.monotonic()
 
         update_backup_discharge = getattr(
             self, "_update_backup_discharge_energy", None

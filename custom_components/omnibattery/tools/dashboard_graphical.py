@@ -9,6 +9,7 @@ if __package__:
     from .dashboard_site import FLEET, METERS, PHASES
     from .dashboard_v3 import (
         action,
+        add_learning_guard,
         entities,
         export_floor_row,
         heading,
@@ -25,6 +26,7 @@ else:
     from dashboard_site import FLEET, METERS, PHASES
     from dashboard_v3 import (
         action,
+        add_learning_guard,
         entities,
         export_floor_row,
         heading,
@@ -918,6 +920,7 @@ def graphical(cfg, ids=None):
     else:
         from dashboard_preview import bind_entities
     upgrade_contract_card(cfg)
+    add_learning_guard(cfg)
     source = native_dashboard()
     designs = _design(source)
     rendered = {

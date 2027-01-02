@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.2.3] - 2027-01-02
+
+- De verbruiksprognose slaat kwartieren met ontbrekende of verouderde net- of accuvermogensmetingen over. Handmatig laden en ontladen met geldige metingen blijven bruikbaar.
+- De uitsluitingen blijven bewaard bij opnieuw opstarten en aanvullen uit Recorder. De terugvalberekening gebruikt een getroffen dag niet als volledig dagtotaal.
+- Onder **Diagnostiek** toont het Energiecentrum de meetstatus, overgeslagen kwartieren en de laatste reden. De update laat de ruwe historie, accuregeling, prijssturing en laadpaalbediening ongemoeid.
+
 ## [3.2.2] - 2027-01-01
 
 - De terugleververgoeding kan per contract op minimaal € 0/kWh worden begrensd. De instelling geldt voor de actuele prijs, beide daglijsten en de prijsgrafieken. Negatieve inkoopprijzen blijven mogelijk.

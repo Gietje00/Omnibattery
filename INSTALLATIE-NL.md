@@ -23,6 +23,16 @@ De weergave bevat 23 grafieken voor de accuplanning, energie, prijzen en kosten 
 
 Bestaande, door OmniBattery beheerde basisweergaven krijgen bij de volgende start met de kaart automatisch de grafieken. De oude indeling wordt eerst bewaard in `omnibattery/dashboards/updates`. Via **Beheer → Dashboard herstellen** kun je terug zolang het dashboard daarna niet handmatig is aangepast. Persoonlijke dashboards blijven bij deze overstap ongemoeid. De update schakelt geen regeling in. De gezamenlijke knop op **Overzicht** vraagt om bevestiging.
 
+### Beveiliging van het verbruiksprofiel vanaf 3.2.3
+
+Bij handmatig laden telt OmniBattery de gemeten uitwisseling van alle thuisaccu’s mee in de energiebalans. Als de netmeter bijvoorbeeld 8.200 W afname meldt en vier accu’s samen 4.000 W laden, blijft 4.200 W voor het huis inclusief een auto op dezelfde meter. Dat geldt zolang de auto geen aparte verbruiksuitsluiting heeft.
+
+Bij een ontbrekende netmeting, een onbereikbare accu of een ontbrekende of verouderde vermogensmeting onderbreekt OmniBattery het leren. Voor de netmeter en de vermogensmetingen geldt een maximale leeftijd van 65 seconden. Een nieuwe SOC-waarde ververst geen oude vermogensmeting. Na herstel begint het meten opnieuw zonder het gat op te vullen.
+
+**Diagnostiek → Beveiliging verbruiksprofiel** toont de meetstatus, het aantal overgeslagen kwartieren en de laatste reden. De voorspelling sluit het hele betrokken kwartier uit, ook na herstart en aanvulling uit Recorder. Geldige andere kwartieren blijven bruikbaar. De terugvalberekening gebruikt een getroffen dag niet als volledig dagtotaal of als correctie op het verbruik voor de rest van de dag.
+
+De uitsluitingen blijven bij het profiel van vandaag en de 28 voorgaande dagen. Eerdere meetgaten worden niet achteraf beoordeeld. De oorspronkelijke meetgeschiedenis en kostenregistratie blijven intact. De beveiliging geeft geen opdrachten aan accu’s of laadpaal.
+
 ### Prognose en compacte indeling vanaf 3.2.2
 
 **Morgen** toont de verwachte zonneproductie en het einde van de prognose. Met complete kwartierblokken voor morgen kan het Energiecentrum de hele dag tonen, ook wanneer voorspellend laden uit staat. Bij onvoldoende prijsgegevens blijft het bestaande bereik van ten minste twaalf uur gelden voor de basisprognose. Als de planner zelf geen prognose levert, blijven de betreffende delen leeg. Controleer bij **Sensoren** de resterende zonneprognose en de aan het energiedashboard gekoppelde dakvlakken. Selecteer elk dakvlak één keer.

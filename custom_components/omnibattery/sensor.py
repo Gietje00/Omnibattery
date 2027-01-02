@@ -2733,9 +2733,14 @@ class ConsumptionProfileCaptureSensor(SensorEntity):
     @property
     def extra_state_attributes(self) -> dict:
         capture = self._capture()
+        tracker = getattr(self._controller, "_consumption_tracker", None)
+        profile = getattr(tracker, "consumption_profile", None)
+        diagnostics = getattr(profile, "learning_guard_diagnostics", None)
+        guard = diagnostics() if callable(diagnostics) else {}
         if capture is None:
-            return {"state": "unavailable"}
+            return {"state": "unavailable", **guard}
         return {
+            **guard,
             "capture_date": capture["date"],
             "capture_complete": capture["complete"],
             "interval_minutes": INTERVAL_MINUTES,
