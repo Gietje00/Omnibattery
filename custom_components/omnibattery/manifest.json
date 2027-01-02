@@ -30,7 +30,7 @@
     "numpy>=1.26.0",
     "pymodbus>=3.8.0"
   ],
-  "version": "3.2.3",
+  "version": "3.2.4",
   "zeroconf": [
     "_modbus._tcp.local."
   ]

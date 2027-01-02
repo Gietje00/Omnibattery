@@ -243,7 +243,7 @@ def bind_entities(cfg, ids):
         return v
 
     for v in cfg["views"]:
-        if v.get("path") not in (PATH, "omni-accus", "overzicht"):
+        if v.get("path") not in (PATH, "omni-accus", "overzicht", "virtueel"):
             continue
         for sec in v.get("sections", []):
             for i, card in enumerate(sec.get("cards", [])):

@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.2.4] - 2027-01-02
+
+- **Virtuele planning** laat de prijsplanner en een tweede accu met alleen P1-regeling naast elkaar lopen. Beide nemen bij de start de gemeten voorraad over en bewaren daarna zelfstandig hun kWh en percentage.
+- Bekijk de actie, het vermogen, de reden per tijdblok, de verwachte uurstanden, netafname, teruglevering en variabele stroomkosten. Bij ontbrekende prijzen voor morgen blijft het bruikbare deel van vandaag zichtbaar.
+- De simulatie gebruikt de gecontroleerde energiebalans en blijft buiten de echte sturing, het kostenarchief en het leerprofiel. Een eigen compact dashboard behoudt de keuze om de oudere proefplanning weg te laten.
+
 ## [3.2.3] - 2027-01-02
 
 - De verbruiksprognose slaat kwartieren met ontbrekende of verouderde net- of accuvermogensmetingen over. Handmatig laden en ontladen met geldige metingen blijven bruikbaar.

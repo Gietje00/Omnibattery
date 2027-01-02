@@ -136,7 +136,8 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
                 {e.entity_id for e in live if isinstance(e, sensor.MeterSensor)},
                 {"sensor.omni_tools_netvermogen", "sensor.omni_tools_zonnevermogen"},
             )
-            self.assertEqual(len(live), 8)
+            self.assertIn("sensor.omni_tools_virtuele_planning", {e.entity_id for e in live})
+            self.assertEqual(len(live), 9)
             for entity in live:
                 self.assertEqual(
                     info_field(entity.device_info, "identifiers"),

@@ -71,6 +71,9 @@ def create_file(root, controls=(), ids=None, charts=True):
                 return path
             updated = add_preview(deepcopy(old))
             if not charts:
+                from .dashboard_virtual import add_virtual
+
+                add_virtual(updated, ids=ids)
                 upgrade_contract_card(updated)
                 add_learning_guard(updated)
             if updated != old:
@@ -157,6 +160,7 @@ async def ensure_dashboard(hass):
         (MASTER, UID),
         (PREVIEW, "omni_tools_proefplanning"),
         (SESSIONS, "omni_tools_proeflading"),
+        ("sensor.omni_tools_virtuele_planning", "omni_tools_virtuele_planning"),
     ):
         eid = registry.async_get_entity_id(original.split(".")[0], "omnibattery", uid)
         if eid and not registry.async_get(eid).disabled_by:

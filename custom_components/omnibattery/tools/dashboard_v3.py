@@ -457,10 +457,12 @@ De controle wijzigt geen historische waarden. Gebruik gelijke meetperioden en co
     add_site_views(views)
     if __package__:
         from .dashboard_preview import add_preview
+        from .dashboard_virtual import add_virtual
     else:
         from dashboard_preview import add_preview
+        from dashboard_virtual import add_virtual
     add_learning_guard(cfg)
-    return add_preview(refine_live(cfg))
+    return add_virtual(add_preview(refine_live(cfg)))
 
 
 def native_dashboard():

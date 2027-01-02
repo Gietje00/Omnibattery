@@ -156,7 +156,8 @@ class LiveDashboardTests(unittest.TestCase):
         self.assertEqual(sum(STATUS in str(c) for c in overview), 1)
         for key in (CHARGE, DISCHARGE, HOME):
             self.assertIn(key, str(overview))
-        self.assertIn(DISCHARGE, str(new["views"][1]))
+        today = next(v for v in new["views"] if v["path"] == "vandaag")
+        self.assertIn(DISCHARGE, str(today))
         self.assertIn(DISCHARGE, str(new["views"][-1]))
         old = deepcopy(new)
         old["views"][0]["sections"][0]["cards"] = [

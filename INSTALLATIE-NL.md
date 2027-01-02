@@ -23,6 +23,16 @@ De weergave bevat 23 grafieken voor de accuplanning, energie, prijzen en kosten 
 
 Bestaande, door OmniBattery beheerde basisweergaven krijgen bij de volgende start met de kaart automatisch de grafieken. De oude indeling wordt eerst bewaard in `omnibattery/dashboards/updates`. Via **Beheer → Dashboard herstellen** kun je terug zolang het dashboard daarna niet handmatig is aangepast. Persoonlijke dashboards blijven bij deze overstap ongemoeid. De update schakelt geen regeling in. De gezamenlijke knop op **Overzicht** vraagt om bevestiging.
 
+### Virtuele planning vanaf 3.2.4
+
+Open **Overzicht → Virtuele planning** in het beheerde Energiecentrum. De simulator werkt ook wanneer de echte bediening en prijssturing uitstaan. Er is geen activeringsknop nodig. De simulatie doet geen apparaatopdrachten en wijzigt geen tarief, leerprofiel of kostenregistratie.
+
+- Bij de eerste geldige meting beginnen twee virtuele accu’s op dezelfde gewogen accustand. Daarna houden ze hun eigen voorraad bij. De eerste volgt het dynamische prijsplan. De tweede vangt alleen zonneoverschot en netto huisverbruik op. De echte accustand blijft apart zichtbaar.
+- Elke 15 seconden worden beide standen bijgewerkt met het gemeten huisverbruik en de zon. Het wisselstroomvermogen van de echte accu’s corrigeert de P1-meting voor handmatig laden en ontladen. De auto telt mee via het huisverbruik. De simulatie voegt geen voorbeeldrit toe. Een auto die zelden laadt is daardoor lastig te voorspellen.
+- De prijsplanner rekent per kwartier met de geldende contractprijs. Een uurprijs blijft vier kwartieren gelijk. De planning wordt elke minuut en bij nieuwe prijzen bijgewerkt. Grafieken tonen de komende 24 uur, de tabellen lopen door tot het einde van de aaneengesloten prijzen en prognose.
+- De simulatie gebruikt de gezamenlijke capaciteit, onder- en bovengrens, vermogens, netlimiet en rendement. Individuele fasegrenzen, temperatuurbegrenzing en apparaatafwijkingen kunnen in werkelijkheid een ander resultaat geven. Het verschil in dagkosten houdt geen rekening met de waarde van de resterende voorraad.
+- De actuele virtuele stand wordt periodiek lokaal bewaard. Bij een herstart, verouderde gegevens of ontbrekende metingen wordt de onderbreking overgeslagen. De dagtellers beginnen om middernacht opnieuw, de accustanden lopen door. Bij een gewijzigde capaciteit of een stand buiten de nieuwe grenzen pauzeert de simulatie.
+
 ### Beveiliging van het verbruiksprofiel vanaf 3.2.3
 
 Bij handmatig laden telt OmniBattery de gemeten uitwisseling van alle thuisaccu’s mee in de energiebalans. Als de netmeter bijvoorbeeld 8.200 W afname meldt en vier accu’s samen 4.000 W laden, blijft 4.200 W voor het huis inclusief een auto op dezelfde meter. Dat geldt zolang de auto geen aparte verbruiksuitsluiting heeft.

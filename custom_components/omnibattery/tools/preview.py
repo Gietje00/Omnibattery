@@ -34,7 +34,7 @@ def instant(x):
     return t.astimezone(UTC)
 
 
-def split_forecast(timeline, now, zone):
+def split_forecast(timeline, now, zone, *, truncate=False):
     """Read energy, never reuse the active charge calendar or any old target."""
     local = now.astimezone(zone)
     if (
@@ -65,13 +65,27 @@ def split_forecast(timeline, now, zone):
     for row in (timeline.get("extended_projection") or ())[:100]:
         if not isinstance(row, dict):
             break
-        if instant(row.get("start")) != cursor or instant(row.get("end")) != cursor + q:
+        try:
+            aligned = (
+                instant(row.get("start")) == cursor
+                and instant(row.get("end")) == cursor + q
+            )
+        except (ValueError, TypeError, OverflowError):
+            aligned = False
+        if not aligned:
+            if truncate:
+                break
             raise ValueError("Prognose van morgen sluit niet aan.")
         rows.append(
             (cursor, cursor + q, row.get("consumption_kwh"), row.get("solar_kwh"))
         )
         cursor += q
-    if not rows or any(numeric(v) is None or float(v) < 0 for r in rows for v in r[2:]):
+    for index, row in enumerate(rows):
+        if any(numeric(v) is None or float(v) < 0 for v in row[2:]):
+            if truncate and index:
+                return [(a, b, float(h), float(p)) for a, b, h, p in rows[:index]]
+            raise ValueError("Verbruik of zon ontbreekt in de prognose.")
+    if not rows:
         raise ValueError("Verbruik of zon ontbreekt in de prognose.")
     return [(a, b, float(h), float(p)) for a, b, h, p in rows]
 

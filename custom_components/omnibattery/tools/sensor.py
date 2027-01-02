@@ -38,9 +38,11 @@ PLATFORM_SCHEMA = SENSOR_PLATFORM_SCHEMA
 async def async_setup_entry(hass, entry, async_add_entities):
     """Load live readings even before the optional YAML archive has started."""
     from .preview_sensor import PreviewSensor
+    from .virtual_sensor import VirtualSensor
     async_add_entities(
         [
             PreviewSensor(entry),
+            VirtualSensor(entry),
             MeterSensor("grid", entry),
             MeterSensor("pv", entry),
             *(LiveSensor(key) for key in SENSORS),

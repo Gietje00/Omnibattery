@@ -917,8 +917,10 @@ def graphical(cfg, ids=None):
     """Upgrade only known generated cards. Never drop edited cards or extra views."""
     if __package__:
         from .dashboard_preview import bind_entities
+        from .dashboard_virtual import add_virtual
     else:
         from dashboard_preview import bind_entities
+        from dashboard_virtual import add_virtual
     upgrade_contract_card(cfg)
     add_learning_guard(cfg)
     source = native_dashboard()
@@ -982,7 +984,7 @@ def graphical(cfg, ids=None):
         from .dashboard_compact import clean_cards
 
         clean_cards(cfg)
-    return cfg
+    return add_virtual(cfg, charts=True, ids=ids)
 
 
 def install_hint():
